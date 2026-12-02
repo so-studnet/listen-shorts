@@ -35,6 +35,8 @@ src/
     charts/               SVG のグラフ（line-chart：折れ線とツールチップ、stacked-bars：横棒）
     answer-inputs.tsx     穴埋め・聞き分け・並べ替えの解答欄
     tab-bar.tsx           下部のタブバー（layout.tsx に置く）
+    fx/fx-layer.tsx       紙吹雪（canvas）と中央の知らせ。layout に1つ置き、fireConfetti() / showBanner() で呼ぶ
+    fx-settings.tsx       設定の「効果音と演出」
   lib/
     domain/               純粋関数（画面にも保存先にも依存しない）とテスト
       constants.ts        ゲームの数値（得点・コンボ・時間・ライフ・レベル曲線・復習の間隔）
@@ -52,6 +54,8 @@ src/
       records.ts          保存データ（AppData）の形と読み込み
       catalog.ts          出題するクリップの並び
       resume.ts           途中で閉じたクイズの保存の形と、再開（問題の並びが合わなければ捨てる）
+      celebrate.ts        演出の判定（星の数、ほめ言葉、コンボの節目、正解の音の高さ）
+    fx/                   効果音（sound.ts：Web Audio で合成）と、効果音・演出の設定（prefs.ts、端末ごと）
     store/                保存先（インターフェースと localStorage 実装、後で Supabase 実装）
     youtube/              IFrame Player API の読み込みと区間再生
   data/
@@ -150,6 +154,11 @@ interface AppStore {
 - アイコンは `scripts/icon.svg` を直して `node scripts/make-icons.mjs` で作り直す（図柄は中心から半径 40% に収める）
 - `public/sw.js` は install と activate だけ。`fetch` を横取りしない。登録は `src/components/sw-register.tsx`（本番のみ）
 - `next.config.ts` の `headers()` で `/sw.js` を `no-store` に
+
+### 効果音と演出
+
+- 動きは `globals.css` の `ls-*` のアニメーション。`<html data-fx="off">`（演出オフ）と `prefers-reduced-motion` で止める
+- 鳴らした音の名前は `window.__lsSounds`、中央の知らせは `window.__lsBanners` に残す（画面のテスト `e2e/fx.spec.ts` で確かめるため。音そのものは聞けない）
 
 ### 日付と時刻
 

@@ -20,6 +20,15 @@ import {
 import type { BadgeDef } from "@/lib/domain/badges";
 import { levelFromXp } from "@/lib/domain/level";
 import { comboMultiplier } from "@/lib/domain/scoring";
+import {
+  correctPitch,
+  isComboMilestone,
+  praiseFor,
+  starsFor,
+} from "@/lib/domain/celebrate";
+import { motionAllowed } from "@/lib/fx/prefs";
+import { playSound } from "@/lib/fx/sound";
+import { fireConfetti, showBanner } from "./fx/fx-layer";
 import { findAnswerSpan, wordCount } from "@/lib/domain/text";
 import { useSegmentPlayer } from "@/lib/youtube/use-segment-player";
 import { ChoiceInput, ClozeInput, OrderInput } from "./answer-inputs";
@@ -56,6 +65,8 @@ const VERDICT_LABEL = {
   close: "惜しい！（綴りミス）",
   wrong: "不正解",
 } as const;
+
+const VERDICT_ICON = { correct: "✅", close: "🟡", wrong: "❌" } as const;
 
 const VERDICT_STYLE = {
   correct: "bg-emerald-100 dark:bg-emerald-900",
@@ -156,13 +167,30 @@ export function ClipSession({
   };
   const replaySentence = () => {
     if (!sentence) return;
+    if (sentenceReplayCost(state) > 0) playSound("lifeLost");
     dispatch({ type: "replaySentence", now: Date.now() });
     player.playSegment(sentence.start, sentence.end);
   };
   const replayWhole = () => {
+    playSound("lifeLost");
     dispatch({ type: "replayWhole", now: Date.now() });
     player.playSegment(clip.start, clip.end);
   };
+  /** 答えたときの音と演出（Duolingo のように、正解は明るく、コンボの節目は大きく） */
+  const celebrateAnswer = (r: QuestionResult) => {
+    if (r.verdict === "correct") {
+      playSound("correct", correctPitch(r.comboAfter));
+      if (r.speedBonus > 0) setTimeout(() => playSound("speed"), 180);
+      if (isComboMilestone(r.comboAfter))
+        setTimeout(() => {
+          playSound("combo");
+          showBanner(`🔥 ${r.comboAfter} 連続！`, `×${comboMultiplier(r.comboAfter)}`);
+        }, 260);
+    } else {
+      playSound(r.verdict === "close" ? "close" : "wrong");
+    }
+  };
+
   const submit = (input: string) => {
     if (!item || phase.kind !== "question") return;
     player.stop();
@@ -170,7 +198,10 @@ export function ClipSession({
     const next = quizReducer(state, action);
     dispatch(action);
     const result = next.results[next.results.length - 1];
-    if (result) onAnswer(item, result);
+    if (result) {
+      onAnswer(item, result);
+      celebrateAnswer(result);
+    }
   };
   const goNext = () => {
     player.stop();
@@ -266,7 +297,10 @@ export function ClipSession({
               answer={item.answer}
               words={wordCount(item.answer)}
               hintUsed={phase.hintUsed}
-              onHint={() => dispatch({ type: "useHint" })}
+              onHint={() => {
+                playSound("hint");
+                dispatch({ type: "useHint" });
+              }}
               onSubmit={submit}
             />
           )}
@@ -304,17 +338,38 @@ export function ClipSession({
       )}
 
       {phase.kind === "feedback" && item && sentence && (
-        <div className="flex flex-col gap-3">
+        <div
+          className={`flex flex-col gap-3 ${phase.result.verdict === "wrong" ? "ls-shake" : ""}`}
+          key={`fb-${item.itemId}`}
+        >
           <div
-            className={`rounded-xl p-3 text-center ${VERDICT_STYLE[phase.result.verdict]}`}
+            className={`ls-slide-up relative rounded-2xl p-4 ${VERDICT_STYLE[phase.result.verdict]}`}
             role="status"
           >
-            <p className="text-lg font-bold">
-              {VERDICT_LABEL[phase.result.verdict]}（+{phase.result.points}）
-            </p>
-            <p className="text-xs" data-testid="score-detail">
-              {scoreDetail(phase.result)}
-            </p>
+            <div className="flex items-center gap-3">
+              <span className="ls-pop text-4xl leading-none" aria-hidden>
+                {VERDICT_ICON[phase.result.verdict]}
+              </span>
+              <div className="flex-1">
+                <p className="text-lg font-bold">
+                  {VERDICT_LABEL[phase.result.verdict]}（+{phase.result.points}）
+                </p>
+                <p className="text-base font-bold" data-testid="praise">
+                  {praiseFor(phase.result.verdict, phase.result.comboAfter, state.index)}
+                </p>
+                <p className="text-xs" data-testid="score-detail">
+                  {scoreDetail(phase.result)}
+                </p>
+              </div>
+            </div>
+            {phase.result.points > 0 && (
+              <span
+                aria-hidden
+                className="ls-float-up pointer-events-none absolute top-1 right-4 text-2xl font-black"
+              >
+                +{phase.result.points}
+              </span>
+            )}
           </div>
           <SentenceView text={sentence.text} span={span} blank={false} />
           {phase.result.verdict !== "correct" && (
@@ -381,11 +436,25 @@ function Hud({
       className="flex items-center justify-between rounded-xl bg-zinc-100 px-3 py-2 text-sm dark:bg-zinc-800"
       data-testid="hud"
     >
-      <span aria-label={`ライフ ${lives}`}>
-        {"❤️".repeat(lives)}
-        {"🤍".repeat(Math.max(0, LIVES.perClip - lives))}
+      <span aria-label={`ライフ ${lives}`} className="flex gap-0.5">
+        {Array.from({ length: LIVES.perClip }, (_, i) =>
+          i < lives ? (
+            <span key={i}>❤️</span>
+          ) : i === lives ? (
+            // いちばん最近なくしたハートは、割れる動きをつける（ライフが変わるたびに動き直す）
+            <span key={`${i}-${lives}`} className="ls-heart-break inline-block">
+              💔
+            </span>
+          ) : (
+            <span key={i}>🤍</span>
+          ),
+        )}
       </span>
-      <span data-testid="combo">
+      <span
+        data-testid="combo"
+        key={`combo-${combo}`}
+        className={combo >= 2 ? "ls-pop inline-block font-bold" : ""}
+      >
         {combo > 0
           ? `🔥 ${combo} 連続（×${comboMultiplier(combo)}）`
           : "🔥 0"}
@@ -393,7 +462,13 @@ function Hud({
       {speedSec !== null && (
         <span
           data-testid="speed"
-          className={speedSec === 0 ? "text-zinc-400" : ""}
+          className={
+            speedSec === 0
+              ? "text-zinc-400"
+              : speedSec <= 3
+                ? "font-bold text-rose-600 dark:text-rose-400"
+                : ""
+          }
         >
           ⚡ {speedSec === 0 ? "—" : `${speedSec}秒`}
           {paused && speedSec > 0 && "⏸"}
@@ -423,9 +498,69 @@ function ResultView({
   const misses = state.results.filter((r) => r.verdict !== "correct");
   const lvBefore = rewards ? levelFromXp(rewards.xpBefore) : null;
   const lvAfter = rewards ? levelFromXp(rewards.xpAfter) : null;
+  const levelUp = !!(lvBefore && lvAfter && lvAfter.level > lvBefore.level);
+  const stars = starsFor(s.correct, s.total);
+  const badges = rewards?.badges ?? [];
+  const [overlay, setOverlay] = useState(false);
+
+  // 星 → XP のカウントアップ → クリアの音（全問正解なら紙吹雪）→ レベルアップ → バッジ
+  const seq = useResultSequence(stars, s.points, () => {
+    playSound(stars === 3 ? "perfect" : "clear");
+    if (stars === 3) fireConfetti(1);
+    if (levelUp) {
+      setTimeout(() => {
+        setOverlay(true);
+        playSound("levelUp");
+        fireConfetti(1.8);
+      }, 450);
+    } else if (badges.length > 0) {
+      setTimeout(() => playSound("badge"), 450);
+    }
+  });
+
   return (
     <div className="flex flex-col gap-4" data-testid="result">
-      {lvBefore && lvAfter && lvAfter.level > lvBefore.level && (
+      {overlay && lvAfter && (
+        <LevelUpOverlay
+          level={lvAfter.level}
+          title={lvAfter.title}
+          newTitle={lvAfter.title !== lvBefore?.title}
+          onClose={() => {
+            setOverlay(false);
+            if (badges.length > 0) playSound("badge");
+          }}
+        />
+      )}
+      <div className="flex flex-col items-center gap-1 pt-2">
+        <div
+          className="flex gap-2 text-5xl leading-none"
+          data-testid="stars"
+          data-stars={stars}
+          aria-label={`星 ${stars} / 3`}
+        >
+          {[0, 1, 2].map((i) =>
+            i < seq.shownStars ? (
+              <span key={i} className="ls-pop inline-block text-amber-400 drop-shadow">
+                ★
+              </span>
+            ) : (
+              <span key={i} className="text-zinc-300 dark:text-zinc-700">
+                ★
+              </span>
+            ),
+          )}
+        </div>
+        <p className="text-lg font-black" data-testid="result-title">
+          {stars === 3
+            ? "パーフェクト！"
+            : stars === 2
+              ? "よくできました！"
+              : stars === 1
+                ? "クリア！"
+                : "次はもっと聞ける！"}
+        </p>
+      </div>
+      {levelUp && lvAfter && lvBefore && (
         <div
           className="rounded-xl bg-amber-100 p-3 text-center dark:bg-amber-900"
           data-testid="level-up"
@@ -436,23 +571,24 @@ function ResultView({
           )}
         </div>
       )}
-      {rewards && rewards.badges.length > 0 && (
+      {badges.length > 0 && (
         <div
-          className="flex flex-col gap-1 rounded-xl bg-emerald-100 p-3 dark:bg-emerald-900"
+          className="ls-glow flex flex-col gap-1 rounded-xl bg-emerald-100 p-3 dark:bg-emerald-900"
           data-testid="new-badges"
         >
           <div className="text-sm font-bold">🏅 バッジを獲得</div>
-          {rewards.badges.map((b) => (
+          {badges.map((b) => (
             <div key={b.id} className="text-sm">
-              {b.icon} {b.name}：{b.description}
+              <span className="ls-pop mr-1 inline-block text-xl">{b.icon}</span>
+              {b.name}：{b.description}
             </div>
           ))}
         </div>
       )}
       <div className="rounded-xl bg-sky-100 p-4 text-center dark:bg-sky-900">
         <div className="text-xs">獲得 XP{state.retry && "（再挑戦は半分）"}</div>
-        <div className="text-3xl font-bold" data-testid="earned-xp">
-          +{s.points}
+        <div className="text-4xl font-black tabular-nums" data-testid="earned-xp">
+          +{seq.xp}
         </div>
         <div className="text-xs">
           問題 {s.questionPoints} ＋ 残りライフ {s.livesLeft}×
@@ -510,6 +646,88 @@ function ResultView({
       <button className={primaryBtn} onClick={onNext}>
         次のクリップ ↑
       </button>
+    </div>
+  );
+}
+
+/**
+ * 結果画面の出し方：星を1つずつ（音つき）→ XP を数え上げる（カチカチ音）→ onDone。
+ * 演出がオフ・動きを減らす設定なら、すぐに最後の状態にする（音は onDone の分だけ）。
+ */
+function useResultSequence(stars: number, points: number, onDone: () => void) {
+  const [instant] = useState(() => !motionAllowed());
+  const [shownStars, setShownStars] = useState(instant ? stars : 0);
+  const [xp, setXp] = useState(instant ? points : 0);
+  const onDoneRef = useRef(onDone);
+  useEffect(() => {
+    onDoneRef.current = onDone;
+  });
+  useEffect(() => {
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const at = (ms: number, fn: () => void) => timers.push(setTimeout(fn, ms));
+    if (instant) {
+      at(50, () => onDoneRef.current());
+    } else {
+      let t = 250;
+      for (let i = 1; i <= stars; i++) {
+        at(t, () => {
+          setShownStars(i);
+          playSound("star", i - 1);
+        });
+        t += 380;
+      }
+      const steps = 20;
+      const dur = 800;
+      for (let k = 1; k <= steps; k++) {
+        at(t + (dur * k) / steps, () => {
+          setXp(Math.round((points * k) / steps));
+          if (k % 2 === 0) playSound("tick");
+        });
+      }
+      at(t + dur + 150, () => onDoneRef.current());
+    }
+    return () => timers.forEach(clearTimeout);
+    // 結果画面を開いたときに1回だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return { shownStars, xp };
+}
+
+/** レベルアップの全画面のお祝い。 */
+function LevelUpOverlay({
+  level,
+  title,
+  newTitle,
+  onClose,
+}: {
+  level: number;
+  title: string;
+  newTitle: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      role="dialog"
+      aria-label="レベルアップ"
+      data-testid="level-up-overlay"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 px-6"
+    >
+      <div className="ls-pop flex w-full max-w-sm flex-col items-center gap-3 rounded-3xl bg-[var(--background)] p-6 text-center shadow-2xl">
+        <div className="text-6xl" aria-hidden>
+          🎉
+        </div>
+        <div className="text-sm font-bold tracking-widest text-sky-700 dark:text-sky-300">
+          LEVEL UP!
+        </div>
+        <div className="text-5xl font-black">Lv {level}</div>
+        <div className="text-base">
+          {newTitle ? "新しい称号：" : "称号："}
+          <span className="font-bold">{title}</span>
+        </div>
+        <button className={primaryBtn} onClick={onClose} autoFocus>
+          続ける
+        </button>
+      </div>
     </div>
   );
 }

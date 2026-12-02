@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AccountSection } from "@/components/account-section";
+import { FxSettings } from "@/components/fx-settings";
 import { PackManager } from "@/components/pack-manager";
 import { PageShell } from "@/components/page-shell";
 
@@ -9,6 +10,7 @@ export default function Page() {
   return (
     <PageShell title="設定">
       <AccountSection />
+      <FxSettings />
       <PackManager />
     </PageShell>
   );

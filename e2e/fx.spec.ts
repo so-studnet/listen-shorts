@@ -1,0 +1,100 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+
+const fakeYouTube = readFileSync(path.join(__dirname, "fake-youtube.js"), "utf8");
+const shots = process.env.SHOTS_DIR;
+async function shot(page: Page, name: string) {
+  if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
+}
+const sounds = (page: Page) => page.evaluate(() => window.__lsSounds ?? []);
+const banners = (page: Page) => page.evaluate(() => window.__lsBanners ?? []);
+
+async function start(page: Page) {
+  await page.route("https://www.youtube.com/iframe_api", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: fakeYouTube }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "▶ タップして再生" }).click();
+  await page.getByRole("button", { name: "クイズへ進む" }).click();
+}
+
+test("全問正解：正解の音・コンボの節目・星3つ・XP の数え上げ・紙吹雪・レベルアップ・バッジ", async ({ page }) => {
+  await start(page);
+  const answers = ["Arizona", "it was", "called a", "it was the"];
+  for (const [i, a] of answers.entries()) {
+    await page.getByLabel("答え").fill(a);
+    await page.getByRole("button", { name: "答える" }).click();
+    const status = page.getByRole("status");
+    await expect(status).toContainText("正解！");
+    await expect(page.getByTestId("praise")).not.toBeEmpty();
+    if (i === 1) {
+      // 2連続：倍率が上がる節目
+      await expect(page.getByTestId("fx-banner")).toContainText("🔥 2 連続！");
+      await shot(page, "32-fx-combo");
+    }
+    await page.getByRole("button", { name: /次の問題|結果を見る/ }).click();
+  }
+  await expect.poll(() => banners(page)).toEqual(["🔥 2 連続！", "🔥 3 連続！", "🔥 4 連続！"]);
+
+  // 結果：星が1つずつ出て、XP を数え上げる
+  const stars = page.getByTestId("stars");
+  await expect(stars).toHaveAttribute("data-stars", "3");
+  await expect(page.getByTestId("result-title")).toHaveText("パーフェクト！");
+  await expect(page.getByTestId("earned-xp")).toHaveText("+740");
+  await expect(stars.locator(".text-amber-400")).toHaveCount(3);
+
+  // レベルアップの全画面のお祝い
+  const overlay = page.getByTestId("level-up-overlay");
+  await expect(overlay).toContainText("Lv 2");
+  await shot(page, "33-fx-levelup");
+  await overlay.getByRole("button", { name: "続ける" }).click();
+  await expect(page.getByTestId("new-badges")).toBeVisible();
+  await shot(page, "34-fx-result");
+
+  const s = await sounds(page);
+  expect(s.filter((x) => x === "correct")).toHaveLength(4);
+  expect(s.filter((x) => x === "combo")).toHaveLength(3);
+  expect(s.filter((x) => x === "star")).toHaveLength(3);
+  expect(s).toContain("speed");
+  expect(s).toContain("tick");
+  // 順番：星 → 全問正解のファンファーレ → レベルアップ → バッジ
+  const order = ["star", "perfect", "levelUp", "badge"].map((n) => s.lastIndexOf(n));
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+
+  // フィードに最高の星が出る
+  await page.getByRole("button", { name: "次のクリップ ↑" }).click();
+  await page.reload();
+  await expect(page.getByTestId("best-stars").first()).toBeAttached();
+});
+
+test("不正解・ライフ・ヒントの音。演出をオフにすると動きを止める", async ({ page }) => {
+  await start(page);
+  await page.getByRole("button", { name: "🔁 文を聞く（無料）" }).click();
+  await expect(page.getByRole("button", { name: "🔁 文を聞く（❤️1）" })).toBeEnabled();
+  await page.getByRole("button", { name: "🔁 文を聞く（❤️1）" }).click();
+  await expect(page.getByLabel("ライフ 2")).toBeVisible();
+  await expect(page.getByLabel("ライフ 2").getByText("💔")).toBeVisible();
+  await page.getByRole("button", { name: /ヒント/ }).click();
+  await page.getByLabel("答え").fill("Alizona");
+  await page.getByRole("button", { name: "答える" }).click();
+  await expect(page.getByRole("status")).toContainText("不正解");
+  await shot(page, "35-fx-wrong");
+  const s = await sounds(page);
+  expect(s).toEqual(expect.arrayContaining(["lifeLost", "hint", "wrong"]));
+  expect(s).not.toContain("correct");
+
+  // 設定：演出をオフ
+  await page.getByRole("link", { name: /設定/ }).click();
+  const fx = page.getByTestId("fx-settings");
+  await fx.getByRole("switch", { name: /演出/ }).uncheck();
+  await expect(page.locator("html")).toHaveAttribute("data-fx", "off");
+  await fx.getByRole("switch", { name: /効果音/ }).uncheck();
+  const prefs = await page.evaluate(() => JSON.parse(localStorage.getItem("listen-shorts:v1:fx") ?? "{}"));
+  expect(prefs).toMatchObject({ sound: false, effects: false });
+  await shot(page, "36-fx-settings");
+  // 演出オフでは中央の知らせを出さない
+  await page.getByRole("button", { name: "🎵 試してみる" }).click();
+  await page.waitForTimeout(400);
+  await expect(page.getByTestId("fx-banner")).toHaveCount(0);
+});

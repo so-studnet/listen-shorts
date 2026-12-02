@@ -6,6 +6,7 @@
  */
 import { useMemo, useRef, useState } from "react";
 import { newBadges } from "@/lib/domain/badges";
+import { bestStars } from "@/lib/domain/celebrate";
 import { applyAnswer } from "@/lib/domain/review";
 import {
   isUsable,
@@ -97,6 +98,7 @@ function Feed() {
     return pinned ? [pinned, ...list.filter((e) => e.key !== pinned.key)] : list;
   }, [catalog, filter, playedAtOpen, pinnedKey]);
   const playedNow = playedKeys(data.clipResults);
+  const stars = bestStars(data.clipResults);
 
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
@@ -174,6 +176,7 @@ function Feed() {
                 <SessionHost
                   entry={entry}
                   played={playedNow.has(entry.key)}
+                  stars={stars.get(entry.key)}
                   position={`${i + 1} / ${feed.length}`}
                   owner={owner}
                   resume={resume && resume.key === entry.key ? resume : null}
@@ -182,7 +185,7 @@ function Feed() {
                   onNext={() => goTo(i + 1)}
                 />
               ) : (
-                <Preview entry={entry} played={playedNow.has(entry.key)} />
+                <Preview entry={entry} played={playedNow.has(entry.key)} stars={stars.get(entry.key)} />
               )}
             </div>
           </div>
@@ -290,7 +293,29 @@ function FilterPanel({
 }
 
 /** 表示していないクリップの簡単な表示（プレーヤーは作らない）。 */
-function Preview({ entry, played }: { entry: CatalogEntry; played: boolean }) {
+/** これまでの最高の星（★★☆）。まだ解いていなければ何も出さない。 */
+function BestStars({ stars }: { stars: number | undefined }) {
+  if (stars === undefined) return null;
+  return (
+    <span aria-label={`最高 星 ${stars} / 3`} data-testid="best-stars">
+      {[0, 1, 2].map((i) => (
+        <span key={i} className={i < stars ? "text-amber-500" : "text-zinc-300 dark:text-zinc-600"}>
+          ★
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function Preview({
+  entry,
+  played,
+  stars,
+}: {
+  entry: CatalogEntry;
+  played: boolean;
+  stars: number | undefined;
+}) {
   const { clip, pack } = entry;
   return (
     <div className="flex flex-col gap-2 pt-1">
@@ -299,6 +324,7 @@ function Preview({ entry, played }: { entry: CatalogEntry; played: boolean }) {
         {clip.channel}・{clip.accent}・難易度 {clip.difficulty}・{pack.title}
         {played && "・解いた"}
       </p>
+      <BestStars stars={stars} />
       <div className="aspect-video w-full rounded-xl bg-zinc-200 dark:bg-zinc-800" />
     </div>
   );
@@ -308,6 +334,7 @@ function Preview({ entry, played }: { entry: CatalogEntry; played: boolean }) {
 function SessionHost({
   entry,
   played,
+  stars,
   position,
   owner,
   resume,
@@ -317,6 +344,7 @@ function SessionHost({
 }: {
   entry: CatalogEntry;
   played: boolean;
+  stars: number | undefined;
   position: string;
   owner: string;
   /** 途中から再開するときの、保存されていた途中経過 */
@@ -442,9 +470,12 @@ function SessionHost({
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-xs text-zinc-600 dark:text-zinc-400">
-        クリップ {position}
-        {source === "retry" && "・再挑戦（XP 半分）"}
+      <p className="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
+        <span>
+          クリップ {position}
+          {source === "retry" && "・再挑戦（XP 半分）"}
+        </span>
+        <BestStars stars={stars} />
       </p>
       {resumed && (
         <p

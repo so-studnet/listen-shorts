@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { AuthGate } from "@/components/auth-gate";
+import { FxLayer } from "@/components/fx/fx-layer";
 import { ServiceWorkerRegister } from "@/components/sw-register";
 import { TabBar } from "@/components/tab-bar";
 
@@ -50,6 +51,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <TabBar />
         </AuthGate>
         <ServiceWorkerRegister />
+        <FxLayer />
       </body>
     </html>
   );

@@ -65,3 +65,9 @@ export const PLAYBACK_TAIL_PADDING = 0.3;
 
 /** 途中で閉じたクイズを、開き直したときに続きから再開できる期間（日）。 */
 export const RESUME_MAX_AGE_DAYS = 7;
+
+/** 星の数の基準（正答率）。全問正解で3つ。 */
+export const STAR_THRESHOLDS = { two: 0.7, one: 0.4 } as const;
+
+/** コンボの節目として大きく祝う回数。倍率が上がる回と、それ以降はこの間隔ごと。 */
+export const COMBO_CELEBRATE_EVERY = 5;

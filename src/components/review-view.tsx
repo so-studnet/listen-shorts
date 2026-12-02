@@ -31,6 +31,8 @@ import { newId } from "@/lib/id";
 import { SAMPLE_PACK } from "@/lib/sample";
 import { getStore, useAppData } from "@/lib/store/use-app-data";
 import { useHydrated } from "@/lib/use-hydrated";
+import { playSound } from "@/lib/fx/sound";
+import { fireConfetti } from "./fx/fx-layer";
 import { useSegmentPlayer } from "@/lib/youtube/use-segment-player";
 import { ChoiceInput, ClozeInput, OrderInput } from "./answer-inputs";
 import { SentenceView } from "./sentence-view";
@@ -273,6 +275,10 @@ function ReviewQuestion({
       ],
     }));
     setOutcome({ verdict, points, stageAfter, input });
+    if (verdict === "correct") {
+      playSound(stageAfter === null ? "badge" : "correct");
+      if (stageAfter === null) fireConfetti(0.6); // 卒業
+    } else playSound(verdict === "close" ? "close" : "wrong");
   };
 
   return (
@@ -315,7 +321,10 @@ function ReviewQuestion({
           answer={item.answer}
           words={wordCount(item.answer)}
           hintUsed={hintUsed}
-          onHint={() => setHintUsed(true)}
+          onHint={() => {
+            playSound("hint");
+            setHintUsed(true);
+          }}
           onSubmit={submit}
         />
       )}
@@ -330,7 +339,7 @@ function ReviewQuestion({
         <>
           <div
             role="status"
-            className={`rounded-xl p-3 text-center ${outcome.verdict === "correct" ? "bg-emerald-100 dark:bg-emerald-900" : outcome.verdict === "close" ? "bg-amber-100 dark:bg-amber-900" : "bg-rose-100 dark:bg-rose-900"}`}
+            className={`ls-slide-up rounded-xl p-3 text-center ${outcome.verdict === "correct" ? "bg-emerald-100 dark:bg-emerald-900" : outcome.verdict === "close" ? "bg-amber-100 dark:bg-amber-900" : "bg-rose-100 dark:bg-rose-900"}`}
           >
             <p className="text-lg font-bold">
               {outcome.verdict === "correct"

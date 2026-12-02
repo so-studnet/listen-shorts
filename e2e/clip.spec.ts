@@ -293,6 +293,9 @@ test("ご褒美（レベルアップ・バッジ）と、再挑戦は XP が半�
   // 120 + 140 + 170 + 220 + 90
   await expect(page.getByTestId("earned-xp")).toHaveText("+740");
   await expect(page.getByTestId("level-up")).toContainText("レベルアップ！ Lv 2");
+  // 全画面のお祝いを閉じる
+  await page.getByTestId("level-up-overlay").getByRole("button", { name: "続ける" }).click();
+  await expect(page.getByTestId("level-up-overlay")).toHaveCount(0);
   const badges = page.getByTestId("new-badges");
   for (const name of ["初クリア", "ノーミスクリア", "ライフ温存", "パーフェクトコンボ"]) {
     await expect(badges).toContainText(name);

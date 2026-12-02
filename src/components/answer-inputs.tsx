@@ -2,6 +2,7 @@
 /** 3形式の解答欄。答えが決まったら onSubmit(input) を呼ぶ。 */
 import { useState } from "react";
 import { hintFor } from "@/lib/domain/text";
+import { playSound } from "@/lib/fx/sound";
 import { primaryBtn, secondaryBtn } from "./ui";
 
 export function ClozeInput({
@@ -107,7 +108,10 @@ export function OrderInput({
           <button
             key={i}
             className="h-11 rounded-lg bg-sky-600 px-3 text-base text-white"
-            onClick={() => setPlaced(placed.filter((p) => p !== i))}
+            onClick={() => {
+              playSound("tap");
+              setPlaced(placed.filter((p) => p !== i));
+            }}
           >
             {cards[i]}
           </button>
@@ -117,8 +121,11 @@ export function OrderInput({
         {remaining.map((i) => (
           <button
             key={i}
-            className="h-11 rounded-lg border border-zinc-300 px-3 text-base dark:border-zinc-600"
-            onClick={() => setPlaced([...placed, i])}
+            className="ls-pop h-11 rounded-lg border border-zinc-300 px-3 text-base dark:border-zinc-600"
+            onClick={() => {
+              playSound("tap");
+              setPlaced([...placed, i]);
+            }}
           >
             {cards[i]}
           </button>
