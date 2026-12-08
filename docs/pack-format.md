@@ -134,3 +134,23 @@
 - 聞き分けの選択肢は、実際に聞き違えやすい組（light/right、code/coke、walk/work）にする
 - 開始・終了の秒は、文の頭と終わりが切れないよう 0.2秒ほど余裕を持たせる
 - 本物のパックは、アプリの「設定 → パック管理」で読み込む。**リポジトリにはコミットしない**
+
+## Claude がアプリに直接反映する手順（2026-12-08 から）
+
+パックは Supabase の `ls_packs` に、So のアカウントの行として保存されている。Claude Code（このリポジトリと Supabase の接続（MCP）があるセッション）は、設定の画面での貼り付けを使わずに、直接書き込める。So は動画の URL と文字起こし（秒数つき）を貼るだけでよい。
+
+1. **作る**：パックの JSON を、リポジトリの外（スクラッチパッド）に保存する。本物のパックはコミットしない
+2. **検査する**：`npm run pack -- check <ファイル>`。アプリの読み込みと同じ検査で、誤りは行番号つきで出る。通るまで直す
+3. **書き込み先を調べる**（セッションごとに1回）：Supabase の `execute_sql` で
+   `select u.id from auth.users u where u.id in (select user_id from public.ls_answers union select user_id from public.ls_packs);`
+   1行だけ（So のアカウント）であることを確かめる。ID はリポジトリに書かない
+4. **同じ packId がないか確かめる**：`select id, data->>'version' from public.ls_packs where user_id = '<ID>';`
+   同じ packId があり、新しい版の version がそれより大きくないときは、置き換えてよいか So に聞く
+5. **SQL を作る**：`npm run pack -- sql <ファイル> --user <ID> --out <スクラッチパッド>/pack.sql`
+6. **実行する**：その SQL を Supabase の `execute_sql` で実行する。パックを入れ（同じ packId は置き換え）、置き換えで消えた問題は復習キューから外す（アプリで読み込んだときと同じ）
+7. **確かめる**：`select id, data->>'title', jsonb_array_length(data->'clips') from public.ls_packs where user_id = '<ID>';`
+8. **So に伝える**：アプリを開き直す（画面に戻る）と、フィードに新しいクリップが出る
+
+注意：
+- Supabase の接続は管理者の権限で、RLS を通らない。書き込むのは `ls_packs` と、それに伴う `ls_review_entries` の削除だけにする
+- 書き込む SQL は `src/lib/sync/pack-sql.ts`（単体テストと `npm run test:db` で確かめている）だけを使い、手で書かない

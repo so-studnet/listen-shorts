@@ -11,7 +11,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "check": "bash scripts/check.sh",
     "e2e": "playwright test --trace off",
-    "test:db": "bash scripts/test-db.sh"
+    "test:db": "bash scripts/test-db.sh",
+    "pack": "tsx scripts/pack.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
@@ -29,6 +30,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.1"
   }

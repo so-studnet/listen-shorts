@@ -193,6 +193,7 @@ src/lib/supabase/client.ts   環境変数から Supabase クライアントを�
 src/lib/supabase/auth.ts     ログイン状態を見て、保存先（SwitchableAppStore の中身）を切り替える
 src/lib/store/supabase-store.ts  Supabase に保存するストア
 src/lib/sync/rows.ts         AppData ⇔ 行の変換、差分、取り込み（mergeAppData）
+src/lib/sync/pack-sql.ts     検査済みのパックを ls_packs に書き込む SQL（Claude が MCP で実行。scripts/pack.ts から使う）
 src/components/auth-gate.tsx ログイン画面、同期エラーの帯、取り込みの案内
 ```
 

@@ -33,3 +33,21 @@ for f in "$ROOT"/supabase/tests/*.test.sql; do
   "${PSQL[@]}" -d app -c "truncate public.ls_packs, public.ls_answers, public.ls_clip_results, public.ls_review_entries, public.ls_progress, auth.users cascade"
   "${PSQL[@]}" -d app -f "$f"
 done
+
+# Claude がパックを直接書き込むときの SQL（scripts/pack.ts sql）を、実際に流して確かめる
+"${PSQL[@]}" -d app -c "truncate public.ls_packs, public.ls_review_entries, auth.users cascade"
+"${PSQL[@]}" -d app -c "insert into auth.users values ('11111111-1111-1111-1111-111111111111')"
+"${PSQL[@]}" -d app -c "insert into public.ls_review_entries (user_id, id, pack_id, clip_id, item_id, stage, due_at, last_answered_at) values
+  ('11111111-1111-1111-1111-111111111111', 'sample/sample-c001-q1', 'sample', 'c001', 'sample-c001-q1', 0, now(), now()),
+  ('11111111-1111-1111-1111-111111111111', 'sample/gone-item', 'sample', 'c001', 'gone-item', 0, now(), now())"
+(cd "$ROOT" && npx tsx scripts/pack.ts sql src/data/sample-pack.json --user 11111111-1111-1111-1111-111111111111 --out "$TMP/pack.sql" >/dev/null)
+chmod a+r "$TMP/pack.sql"
+"${PSQL[@]}" -d app -f "$TMP/pack.sql"
+"${PSQL[@]}" -d app -f "$TMP/pack.sql"   # 2回流しても同じ（置き換え）
+"${PSQL[@]}" -d app -c "do \$\$ begin
+  assert (select count(*) from public.ls_packs) = 1, 'パックは1行';
+  assert (select data->>'title' from public.ls_packs) = 'サンプル（架空の英文）', 'JSON がそのまま入る';
+  assert (select jsonb_array_length(data->'clips') from public.ls_packs) = 3, 'クリップ3本';
+  assert (select count(*) from public.ls_review_entries) = 1, '新しい版にない問題は復習から外れる';
+end \$\$"
+echo "pack SQL tests passed"
