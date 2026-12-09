@@ -1,5 +1,5 @@
 /** レベル曲線と称号。仕様は docs/requirements.md の F4「XP とレベル」。 */
-import { LEVEL_CURVE, TITLES } from "./constants";
+import { GAUGE_MAX_SEGMENTS, LEVEL_CURVE, TITLES } from "./constants";
 
 /** レベル n から n+1 に上がるのに必要な XP。 */
 export function xpToNext(level: number): number {
@@ -29,4 +29,47 @@ export function levelFromXp(xp: number): LevelInfo {
     level++;
   }
   return { level, title: titleFor(level), xpInLevel: rest, xpForNext: xpToNext(level) };
+}
+
+export type GaugeSegment = {
+  level: number;
+  title: string;
+  /** このレベルの中での、伸び始めと伸び終わりの XP */
+  fromXp: number;
+  toXp: number;
+  /** このレベルの幅（次のレベルまでに必要な XP） */
+  span: number;
+  /** この区間の終わりでレベルが上がるか */
+  levelUp: boolean;
+};
+
+/**
+ * 結果画面のゲージの伸び方。xpBefore から xpAfter まで、レベルをまたぐところで区切る。
+ * 例：0 → 740 なら [Lv1 0→500（レベルアップ）, Lv2 0→240]。
+ * 区切りが多すぎるときは、最初と最後の GAUGE_MAX_SEGMENTS 個に縮める（途中は飛ばす）。
+ */
+export function gaugeSegments(
+  xpBefore: number,
+  xpAfter: number,
+  max: number = GAUGE_MAX_SEGMENTS,
+): GaugeSegment[] {
+  const start = levelFromXp(Math.min(xpBefore, xpAfter));
+  const end = levelFromXp(Math.max(xpBefore, xpAfter));
+  const segs: GaugeSegment[] = [];
+  for (let level = start.level; level <= end.level; level++) {
+    const span = xpToNext(level);
+    const fromXp = level === start.level ? start.xpInLevel : 0;
+    const toXp = level === end.level ? end.xpInLevel : span;
+    segs.push({
+      level,
+      title: titleFor(level),
+      fromXp,
+      toXp,
+      span,
+      levelUp: level < end.level,
+    });
+  }
+  if (segs.length <= max) return segs;
+  // 最初の1つと、最後の max-1 個
+  return [segs[0], ...segs.slice(segs.length - (max - 1))];
 }

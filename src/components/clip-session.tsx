@@ -3,7 +3,7 @@
  * 1本のクリップ：視聴 → クイズ → 結果。
  * 進行は src/lib/domain/quiz.ts の quizReducer。保存は onAnswer / onFinish で親に任せる。
  */
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { sentenceOf } from "@/lib/domain/catalog";
 import { LIVES, SPEED_BONUS } from "@/lib/domain/constants";
 import type { Clip, Item, Pack } from "@/lib/domain/pack";
@@ -18,7 +18,7 @@ import {
   type QuizSummary,
 } from "@/lib/domain/quiz";
 import type { BadgeDef } from "@/lib/domain/badges";
-import { levelFromXp } from "@/lib/domain/level";
+import { gaugeSegments, levelFromXp } from "@/lib/domain/level";
 import { comboMultiplier } from "@/lib/domain/scoring";
 import {
   correctPitch,
@@ -503,19 +503,30 @@ function ResultView({
   const badges = rewards?.badges ?? [];
   const [overlay, setOverlay] = useState(false);
 
-  // 星 → XP のカウントアップ → クリアの音（全問正解なら紙吹雪）→ レベルアップ → バッジ
-  const seq = useResultSequence(stars, s.points, () => {
-    playSound(stars === 3 ? "perfect" : "clear");
-    if (stars === 3) fireConfetti(1);
+  // 結果画面の流れ：星 → XP の数え上げ → クリアの音 → レベルのゲージ → レベルアップの祝い → バッジ
+  const [gaugeStart, setGaugeStart] = useState(false);
+  const [gaugeDone, setGaugeDone] = useState(!rewards);
+
+  // ゲージが伸び終わったら：レベルアップの全画面のお祝い、なければバッジの音
+  const afterGauge = () => {
+    setGaugeDone(true);
     if (levelUp) {
       setTimeout(() => {
         setOverlay(true);
         playSound("levelUp");
         fireConfetti(1.8);
-      }, 450);
+      }, 250);
     } else if (badges.length > 0) {
-      setTimeout(() => playSound("badge"), 450);
+      setTimeout(() => playSound("badge"), 250);
     }
+  };
+
+  // 星 → XP の数え上げ → クリアの音（全問正解なら紙吹雪）→ レベルのゲージが伸びる
+  const seq = useResultSequence(stars, s.points, () => {
+    playSound(stars === 3 ? "perfect" : "clear");
+    if (stars === 3) fireConfetti(1);
+    if (rewards) setTimeout(() => setGaugeStart(true), 350);
+    else afterGauge();
   });
 
   return (
@@ -560,6 +571,28 @@ function ResultView({
                 : "次はもっと聞ける！"}
         </p>
       </div>
+      <div className="rounded-xl bg-sky-100 p-4 text-center dark:bg-sky-900">
+        <div className="text-xs">獲得 XP{state.retry && "（再挑戦は半分）"}</div>
+        <div className="text-4xl font-black tabular-nums" data-testid="earned-xp">
+          +{seq.xp}
+        </div>
+        <div className="text-xs">
+          問題 {s.questionPoints} ＋ 残りライフ {s.livesLeft}×
+          {LIVES.pointsPerRemainingLife}
+          {state.retry && "÷2"} = {s.lifeBonus}
+        </div>
+      </div>
+      {rewards && (
+        <LevelGauge
+          xpBefore={rewards.xpBefore}
+          xpAfter={rewards.xpAfter}
+          start={gaugeStart}
+          onDone={afterGauge}
+        />
+      )}
+      {/* レベルアップとバッジは、ゲージが伸び終わってから出す（先に結果がわからないように） */}
+      {gaugeDone && (
+        <>
       {levelUp && lvAfter && lvBefore && (
         <div
           className="rounded-xl bg-amber-100 p-3 text-center dark:bg-amber-900"
@@ -585,17 +618,8 @@ function ResultView({
           ))}
         </div>
       )}
-      <div className="rounded-xl bg-sky-100 p-4 text-center dark:bg-sky-900">
-        <div className="text-xs">獲得 XP{state.retry && "（再挑戦は半分）"}</div>
-        <div className="text-4xl font-black tabular-nums" data-testid="earned-xp">
-          +{seq.xp}
-        </div>
-        <div className="text-xs">
-          問題 {s.questionPoints} ＋ 残りライフ {s.livesLeft}×
-          {LIVES.pointsPerRemainingLife}
-          {state.retry && "÷2"} = {s.lifeBonus}
-        </div>
-      </div>
+        </>
+      )}
       <div className="grid grid-cols-3 gap-2 text-center">
         <Stat label="正答率" value={`${rate}%`} />
         <Stat label="正解" value={`${s.correct}/${s.total}`} />
@@ -691,6 +715,146 @@ function useResultSequence(stars: number, points: number, onDone: () => void) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return { shownStars, xp };
+}
+
+/**
+ * 結果画面のレベルのゲージ。start になったら、xpBefore の位置から xpAfter まで伸びる。
+ * レベルをまたぐときは、満タンで「LEVEL UP!」→ 0 に戻って次のレベルで続きが伸びる。
+ * 演出がオフ・動きを減らす設定なら、最後の状態をすぐに出す。
+ */
+function LevelGauge({
+  xpBefore,
+  xpAfter,
+  start,
+  onDone,
+}: {
+  xpBefore: number;
+  xpAfter: number;
+  start: boolean;
+  onDone: () => void;
+}) {
+  const segs = useMemo(() => gaugeSegments(xpBefore, xpAfter), [xpBefore, xpAfter]);
+  const last = segs.length - 1;
+  const [instant] = useState(() => !motionAllowed());
+  const [view, setView] = useState(() =>
+    instant ? { i: last, xp: segs[last].toXp } : { i: 0, xp: segs[0].fromXp },
+  );
+  const [levelUps, setLevelUps] = useState(instant ? segs.filter((g) => g.levelUp).length : 0);
+  const [done, setDone] = useState(false);
+  const onDoneRef = useRef(onDone);
+  useEffect(() => {
+    onDoneRef.current = onDone;
+  });
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!start) return;
+    // ゲージが見える位置までスクロールする（スマホでは動画の分だけ下にあるため）。
+    // scrollIntoView は外側のフィードまでずらしてしまうので、いちばん近いスクロールする枠だけを動かす
+    const box = boxRef.current;
+    let scroller = box?.parentElement ?? null;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY))
+      scroller = scroller.parentElement;
+    if (box && scroller) {
+      const top =
+        box.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top +
+        scroller.scrollTop -
+        (scroller.clientHeight - box.clientHeight) / 2;
+      scroller.scrollTo({ top: Math.max(0, top), behavior: instant ? "auto" : "smooth" });
+    }
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let raf = 0;
+    let cancelled = false;
+    const finish = () => {
+      setDone(true);
+      onDoneRef.current();
+    };
+    if (instant) {
+      timers.push(setTimeout(finish, 0));
+    } else {
+      const run = (i: number) => {
+        const g = segs[i];
+        const dist = g.toXp - g.fromXp;
+        // 伸びる量に合わせて 0.4〜1.1 秒
+        const dur = dist <= 0 ? 0 : 400 + 700 * (dist / g.span);
+        if (dur > 0) playSound("speed");
+        const t0 = performance.now();
+        const step = (t: number) => {
+          if (cancelled) return;
+          const k = dur === 0 ? 1 : Math.min(1, (t - t0) / dur);
+          const eased = 1 - Math.pow(1 - k, 3);
+          setView({ i, xp: g.fromXp + dist * eased });
+          if (k < 1) {
+            raf = requestAnimationFrame(step);
+          } else if (g.levelUp) {
+            playSound("star", 2);
+            setLevelUps((n) => n + 1);
+            timers.push(setTimeout(() => run(i + 1), 700));
+          } else {
+            timers.push(setTimeout(finish, 200));
+          }
+        };
+        raf = requestAnimationFrame(step);
+      };
+      run(0);
+    }
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      timers.forEach(clearTimeout);
+    };
+    // start になったときに1回だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [start]);
+
+  const g = segs[view.i];
+  const pct = g.span > 0 ? Math.min(100, (view.xp / g.span) * 100) : 0;
+  return (
+    <div
+      ref={boxRef}
+      className="flex flex-col gap-1.5 rounded-xl bg-zinc-100 p-4 dark:bg-zinc-800"
+      data-testid="result-gauge"
+      data-done={done ? "yes" : "no"}
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-base font-bold">
+          Lv {g.level}
+          <span className="ml-2 font-normal">{g.title}</span>
+        </span>
+        <span className="text-xs tabular-nums text-zinc-600 dark:text-zinc-400" data-testid="gauge-xp">
+          {Math.round(view.xp)} / {g.span} XP
+        </span>
+      </div>
+      <div
+        className="relative h-4 overflow-hidden rounded-full bg-zinc-300 dark:bg-zinc-700"
+        role="progressbar"
+        aria-label="次のレベルまで"
+        aria-valuenow={Math.round(pct)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <div
+          className={`h-full rounded-full ${pct >= 100 ? "bg-amber-400" : "bg-sky-500"}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <div className="flex h-6 items-center justify-between text-xs">
+        <span className="text-zinc-600 dark:text-zinc-400">
+          次のレベルまで あと {Math.max(0, g.span - Math.round(view.xp))} XP
+        </span>
+        {levelUps > 0 && (
+          <span
+            key={levelUps}
+            className="ls-pop rounded-full bg-amber-400 px-2 py-0.5 font-black text-zinc-900"
+            data-testid="gauge-levelup"
+          >
+            LEVEL UP!{levelUps > 1 && ` ×${levelUps}`}
+          </span>
+        )}
+      </div>
+    </div>
+  );
 }
 
 /** レベルアップの全画面のお祝い。 */

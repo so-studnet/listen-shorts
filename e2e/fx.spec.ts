@@ -44,22 +44,35 @@ test("全問正解：正解の音・コンボの節目・星3つ・XP の数え�
   await expect(page.getByTestId("earned-xp")).toHaveText("+740");
   await expect(stars.locator(".text-amber-400")).toHaveCount(3);
 
-  // レベルアップの全画面のお祝い
+  // レベルのゲージ：Lv1 の 0 から伸びて満タン → LEVEL UP! → Lv2 で 240 まで伸びる
+  const gauge = page.getByTestId("result-gauge");
+  await expect(page.getByTestId("gauge-levelup")).toHaveText("LEVEL UP!");
+  await expect(page.getByTestId("gauge-xp")).toHaveText("240 / 750 XP");
+  await expect(gauge).toContainText("Lv 2");
+  await expect(gauge).toContainText("あと 510 XP");
+  await expect(gauge).toHaveAttribute("data-done", "yes");
+
+  // レベルアップの全画面のお祝い（ゲージが伸び終わってから）
   const overlay = page.getByTestId("level-up-overlay");
   await expect(overlay).toContainText("Lv 2");
   await shot(page, "33-fx-levelup");
   await overlay.getByRole("button", { name: "続ける" }).click();
   await expect(page.getByTestId("new-badges")).toBeVisible();
+  await gauge.scrollIntoViewIfNeeded();
   await shot(page, "34-fx-result");
 
   const s = await sounds(page);
   expect(s.filter((x) => x === "correct")).toHaveLength(4);
   expect(s.filter((x) => x === "combo")).toHaveLength(3);
-  expect(s.filter((x) => x === "star")).toHaveLength(3);
+  // 星3つ ＋ ゲージが満タンになったとき（LEVEL UP!）の1回
+  expect(s.filter((x) => x === "star")).toHaveLength(4);
   expect(s).toContain("speed");
   expect(s).toContain("tick");
-  // 順番：星 → 全問正解のファンファーレ → レベルアップ → バッジ
-  const order = ["star", "perfect", "levelUp", "badge"].map((n) => s.lastIndexOf(n));
+  // 順番：星 → 全問正解のファンファーレ → ゲージが伸びる音 → レベルアップ → バッジ
+  const order = ["perfect", "speed", "levelUp", "badge"].map((n) => s.lastIndexOf(n));
+  // ゲージが2区間（Lv1 → Lv2）伸びたので、伸びる音は解答中の分＋2回
+  expect(s.filter((x) => x === "speed").length).toBeGreaterThanOrEqual(2);
+  expect(s.indexOf("star")).toBeLessThan(s.lastIndexOf("perfect"));
   expect(order).toEqual([...order].sort((a, b) => a - b));
 
   // フィードに最高の星が出る
@@ -97,4 +110,17 @@ test("不正解・ライフ・ヒントの音。演出をオフにすると動�
   await page.getByRole("button", { name: "🎵 試してみる" }).click();
   await page.waitForTimeout(400);
   await expect(page.getByTestId("fx-banner")).toHaveCount(0);
+});
+
+test("レベルのゲージが伸びていく途中のようす", async ({ page }) => {
+  await start(page);
+  for (const a of ["Arizona", "it was", "called a", "it was the"]) {
+    await page.getByLabel("答え").fill(a);
+    await page.getByRole("button", { name: "答える" }).click();
+    await page.getByRole("button", { name: /次の問題|結果を見る/ }).click();
+  }
+  // LEVEL UP! が出た直後（Lv2 のゲージが伸び始めるところ）
+  await expect(page.getByTestId("gauge-levelup")).toBeVisible();
+  await page.getByTestId("result-gauge").scrollIntoViewIfNeeded();
+  await shot(page, "37-fx-gauge");
 });

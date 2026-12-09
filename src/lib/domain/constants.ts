@@ -71,3 +71,6 @@ export const STAR_THRESHOLDS = { two: 0.7, one: 0.4 } as const;
 
 /** コンボの節目として大きく祝う回数。倍率が上がる回と、それ以降はこの間隔ごと。 */
 export const COMBO_CELEBRATE_EVERY = 5;
+
+/** 結果画面のレベルのゲージで、1回に見せるレベルの数の上限（大量の XP で長くなりすぎないように）。 */
+export const GAUGE_MAX_SEGMENTS = 4;
