@@ -35,7 +35,8 @@ src/
     charts/               SVG のグラフ（line-chart：折れ線とツールチップ、stacked-bars：横棒）
     answer-inputs.tsx     穴埋め・聞き分け・並べ替えの解答欄
     tab-bar.tsx           下部のタブバー（layout.tsx に置く）
-    fx/fx-layer.tsx       紙吹雪（canvas）と中央の知らせ。layout に1つ置き、fireConfetti() / showBanner() で呼ぶ
+    fx/fx-layer.tsx       紙吹雪（canvas）・中央の知らせ・画面のふちの光。layout に1つ置き、fireConfetti() / showBanner() / flashScreen() で呼ぶ
+    clear-screen.tsx      全画面のクリア画面（星・XP・レベルのゲージ・レベルアップ・バッジ。スキップ可）
     fx-settings.tsx       設定の「効果音と演出」
   lib/
     domain/               純粋関数（画面にも保存先にも依存しない）とテスト

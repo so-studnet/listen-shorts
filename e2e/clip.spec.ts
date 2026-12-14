@@ -97,7 +97,9 @@ test("サンプルのクリップ1本を穴埋めで最後まで解ける", asyn
   expect(saved.clipResults[0]).toMatchObject({ points: 470, lifeBonus: 90, livesLeft: 3, maxCombo: 2 });
   expect(saved.progress).toMatchObject({ combo: 2 });
 
-  // 次のクリップへ（縦にスクロール）
+  // 全画面のクリア画面を閉じて、次のクリップへ（縦にスクロール）
+  await page.getByTestId("clear-continue").click();
+  await expect(page.getByTestId("clear-screen")).toHaveCount(0);
   await page.getByRole("button", { name: "次のクリップ ↑" }).click();
   await expect(page.getByText("クリップ 2 / 3")).toBeVisible();
   await expect(page.getByRole("button", { name: "▶ タップして再生" })).toBeVisible();
@@ -299,8 +301,10 @@ test("ご褒美（レベルアップ・バッジ）と、再挑戦は XP が半�
   const badges = page.getByTestId("new-badges");
   for (const name of ["初クリア", "ノーミスクリア", "ライフ温存", "パーフェクトコンボ"]) {
     await expect(badges).toContainText(name);
+    await expect(page.getByTestId("clear-badges")).toContainText(name);
   }
   await shot(page, "11-rewards");
+  await page.getByTestId("clear-continue").click();
 
   // 絞り込みでこのパックだけにして、もう一度解く
   await page.getByRole("button", { name: "絞り込み" }).click();
@@ -312,6 +316,7 @@ test("ご褒美（レベルアップ・バッジ）と、再挑戦は XP が半�
   // コンボは続いている（5〜8 連続、すべて ×2.0）：(220 × 4) / 2 + 90 / 2
   await expect(page.getByTestId("earned-xp")).toHaveText("+485");
   await expect(page.getByTestId("new-badges")).toHaveCount(0);
+  await page.getByTestId("clear-continue").click();
 
   // 記録のタブ
   await page.getByRole("link", { name: /記録/ }).click();

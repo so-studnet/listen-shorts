@@ -28,6 +28,11 @@ test("全問正解：正解の音・コンボの節目・星3つ・XP の数え�
     const status = page.getByRole("status");
     await expect(status).toContainText("正解！");
     await expect(page.getByTestId("praise")).not.toBeEmpty();
+    await expect(page.getByTestId("feedback-sheet")).toBeVisible();
+    if (i === 0) {
+      await expect(page.getByTestId("fx-flash")).toBeAttached();
+      await shot(page, "39-fx-sheet");
+    }
     if (i === 1) {
       // 2連続：倍率が上がる節目
       await expect(page.getByTestId("fx-banner")).toContainText("🔥 2 連続！");
@@ -57,8 +62,8 @@ test("全問正解：正解の音・コンボの節目・星3つ・XP の数え�
   await expect(overlay).toContainText("Lv 2");
   await shot(page, "33-fx-levelup");
   await overlay.getByRole("button", { name: "続ける" }).click();
-  await expect(page.getByTestId("new-badges")).toBeVisible();
-  await gauge.scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("clear-badges")).toContainText("初クリア");
+  await expect(page.getByTestId("clear-screen")).toHaveAttribute("data-stage", "badges");
   await shot(page, "34-fx-result");
 
   const s = await sounds(page);
@@ -74,6 +79,11 @@ test("全問正解：正解の音・コンボの節目・星3つ・XP の数え�
   expect(s.filter((x) => x === "speed").length).toBeGreaterThanOrEqual(2);
   expect(s.indexOf("star")).toBeLessThan(s.lastIndexOf("perfect"));
   expect(order).toEqual([...order].sort((a, b) => a - b));
+
+  // 「続ける」でクリア画面を閉じると、下に結果の詳細がある
+  await page.getByTestId("clear-continue").click();
+  await expect(page.getByTestId("result-xp")).toHaveText("+740");
+  await shot(page, "38-fx-details");
 
   // フィードに最高の星が出る
   await page.getByRole("button", { name: "次のクリップ ↑" }).click();
@@ -123,4 +133,28 @@ test("レベルのゲージが伸びていく途中のようす", async ({ page 
   await expect(page.getByTestId("gauge-levelup")).toBeVisible();
   await page.getByTestId("result-gauge").scrollIntoViewIfNeeded();
   await shot(page, "37-fx-gauge");
+});
+
+test("クリア画面はスキップで最後まで飛ばせる", async ({ page }) => {
+  await start(page);
+  for (const a of ["Arizona", "it was", "called a", "it was the"]) {
+    await page.getByLabel("答え").fill(a);
+    await page.getByRole("button", { name: "答える" }).click();
+    await page.getByRole("button", { name: /次の問題|結果を見る/ }).click();
+  }
+  await expect(page.getByTestId("clear-screen")).toBeVisible();
+  await page.waitForTimeout(700);
+  await shot(page, "40-fx-clear-intro");
+  await page.getByRole("button", { name: "スキップ ›" }).click();
+  // すぐに最後の状態（XP・ゲージ）になり、レベルアップへ進む
+  await expect(page.getByTestId("earned-xp")).toHaveText("+740");
+  await expect(page.getByTestId("level-up-overlay")).toBeVisible({ timeout: 1500 });
+  await page.getByTestId("level-up-overlay").getByRole("button", { name: "続ける" }).click();
+  await expect(page.getByTestId("gauge-xp")).toHaveText("240 / 750 XP");
+  await page.getByTestId("clear-continue").click();
+  await expect(page.getByTestId("clear-screen")).toHaveCount(0);
+  // 音は二重に鳴らない
+  const s = await sounds(page);
+  expect(s.filter((x) => x === "levelUp")).toHaveLength(1);
+  expect(s.filter((x) => x === "perfect")).toHaveLength(1);
 });

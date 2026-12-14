@@ -9,7 +9,12 @@ import { unlockAudio } from "@/lib/fx/sound";
 import { motionAllowed, useFxPrefs } from "@/lib/fx/prefs";
 
 type Banner = { id: number; text: string; sub?: string };
-type Listener = { confetti: (power: number) => void; banner: (b: Banner) => void };
+type Flash = { id: number; kind: "good" | "bad" };
+type Listener = {
+  confetti: (power: number) => void;
+  banner: (b: Banner) => void;
+  flash: (f: Flash) => void;
+};
 
 let listener: Listener | null = null;
 let bannerId = 0;
@@ -18,6 +23,14 @@ let bannerId = 0;
 export function fireConfetti(power = 1): void {
   if (!motionAllowed()) return;
   listener?.confetti(power);
+}
+
+let flashId = 0;
+
+/** 画面のふちを一瞬光らせる（正解は緑、不正解は赤） */
+export function flashScreen(kind: "good" | "bad"): void {
+  if (!motionAllowed()) return;
+  listener?.flash({ id: ++flashId, kind });
 }
 
 /** 画面の中央に、大きな知らせを一瞬出す */
@@ -42,6 +55,7 @@ const COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#6250d6"
 export function FxLayer() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [banners, setBanners] = useState<Banner[]>([]);
+  const [flash, setFlash] = useState<Flash | null>(null);
   const prefs = useFxPrefs();
 
   // 演出のオン・オフを <html data-fx> に反映する（CSS の動きを止めるため）
@@ -108,6 +122,10 @@ export function FxLayer() {
         }
         if (!raf) raf = requestAnimationFrame(tick);
       },
+      flash: (f) => {
+        setFlash(f);
+        setTimeout(() => setFlash((cur) => (cur?.id === f.id ? null : cur)), 650);
+      },
       banner: (b) => {
         setBanners((list) => [...list, b]);
         setTimeout(() => setBanners((list) => list.filter((x) => x.id !== b.id)), 1300);
@@ -126,15 +144,26 @@ export function FxLayer() {
         aria-hidden
         className="pointer-events-none fixed inset-0 z-50"
       />
+      {flash && (
+        <div
+          key={flash.id}
+          aria-hidden
+          data-testid="fx-flash"
+          className="ls-flash pointer-events-none fixed inset-0 z-40"
+          style={{
+            boxShadow: `inset 0 0 70px 18px ${flash.kind === "good" ? "rgb(16 185 129 / 0.55)" : "rgb(244 63 94 / 0.55)"}`,
+          }}
+        />
+      )}
       {banners.map((b) => (
         <div
           key={b.id}
           aria-hidden
           data-testid="fx-banner"
-          className="ls-banner pointer-events-none fixed top-1/2 left-1/2 z-50 rounded-2xl bg-amber-400 px-6 py-3 text-center text-zinc-900 shadow-xl"
+          className="ls-banner pointer-events-none fixed top-1/2 left-1/2 z-50 w-[86vw] max-w-sm rounded-3xl bg-gradient-to-br from-amber-300 to-orange-400 px-6 py-6 text-center text-zinc-900 shadow-2xl"
         >
-          <div className="text-2xl font-black whitespace-nowrap">{b.text}</div>
-          {b.sub && <div className="text-sm font-bold">{b.sub}</div>}
+          <div className="text-5xl font-black whitespace-nowrap">{b.text}</div>
+          {b.sub && <div className="mt-1 text-2xl font-black">{b.sub}</div>}
         </div>
       ))}
     </>

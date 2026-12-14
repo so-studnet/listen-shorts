@@ -31,6 +31,7 @@ test("間違えた問題が翌日（午前4時以降）の復習に出て、正�
     await page.getByRole("button", { name: /次の問題|結果を見る/ }).click();
   }
   await expect(page.getByTestId("result")).toBeVisible();
+  await page.getByTestId("clear-continue").click();
 
   let d = await saved(page);
   expect(d.review.map((e: { itemId: string; stage: number; dueAt: string }) => [e.itemId, e.stage, e.dueAt])).toEqual([
