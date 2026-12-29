@@ -178,6 +178,8 @@ pg_cron（10分ごと、supabase/cron/ls-push-dispatch.sql）
 - 時刻の決め方（8〜19時のランダム）・連続日数・「今日もう解いたか」は SQL の関数（`ls_nudge_at`・`ls_streak_before`・`ls_local_day`）。アプリ側の連続記録は `src/lib/domain/streak.ts`（同じ決まり：午前4時区切り）
 - テスト：SQL は `supabase/tests/push.test.sql`、暗号化と署名は `webpush.test.ts`（別の実装 http_ece で復号して確かめる）、画面は偽の Supabase と偽の通知の機能で `e2e/supabase.spec.ts`
 - 鍵（VAPID の秘密鍵）と合言葉は、データベースの中で作ってしまうので、誰の目にも触れない。リポジトリにも書かない
+- Supabase のセキュリティ診断の指摘のうち、`ls_push_deliveries`・`ls_push_server` に規則がない（サーバー専用なのでわざと）と、`ls_push_public_key()` を誰でも呼べる（公開鍵だけを返すのでわざと）は意図どおり
+- 調べるとき：`select status_code, content::text, created from net._http_response order by created desc limit 5;`（定期実行の返事）、`select * from public.ls_push_deliveries order by sent_at desc limit 5;`（送った記録）
 
 ### 日付と時刻
 
