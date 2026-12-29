@@ -7,6 +7,7 @@
 import { useMemo, useRef, useState } from "react";
 import { newBadges } from "@/lib/domain/badges";
 import { bestStars } from "@/lib/domain/celebrate";
+import { streakOf } from "@/lib/domain/streak";
 import { applyAnswer } from "@/lib/domain/review";
 import {
   isUsable,
@@ -138,6 +139,7 @@ function Feed() {
           <div className="flex-1">
             <LevelBar xp={totalXp(data)} compact />
           </div>
+          <StreakChip finishedAt={data.clipResults.map((r) => r.finishedAt)} at={openedAt} />
           <button
             className={`h-12 shrink-0 rounded-xl border px-3 text-sm ${filtered ? "border-sky-600 text-sky-700 dark:text-sky-300" : "border-zinc-300 dark:border-zinc-600"}`}
             onClick={() => setShowFilter((v) => !v)}
@@ -453,7 +455,15 @@ function SessionHost({
         ],
       };
       const badges = newBadges(withResult);
-      got = { xpBefore: xpAtOpen, xpAfter: totalXp(withResult), badges };
+      const at = new Date(now);
+      const streakBefore = streakOf(d.clipResults.map((r) => r.finishedAt), at).current;
+      const streakAfter = streakOf(withResult.clipResults.map((r) => r.finishedAt), at).current;
+      got = {
+        xpBefore: xpAtOpen,
+        xpAfter: totalXp(withResult),
+        badges,
+        streak: { before: streakBefore, after: streakAfter },
+      };
       return {
         ...withResult,
         progress: {
@@ -498,6 +508,25 @@ function SessionHost({
         initialState={resumed?.state}
         onStateChange={onStateChange}
       />
+    </div>
+  );
+}
+
+/** フィードの上の連続記録（🗓️ 5日）。今日まだなら「今日解くと6日目」と出す。 */
+function StreakChip({ finishedAt, at }: { finishedAt: string[]; at: number }) {
+  // フィードを開いた時刻で数える（描画のたびに現在時刻を読まない）
+  const s = streakOf(finishedAt, new Date(at));
+  return (
+    <div
+      className={`flex h-12 shrink-0 flex-col items-center justify-center rounded-xl px-2 leading-tight ${s.solvedToday ? "bg-orange-100 dark:bg-orange-950" : "bg-zinc-100 dark:bg-zinc-800"}`}
+      data-testid="streak"
+      data-solved-today={s.solvedToday ? "yes" : "no"}
+      aria-label={`連続 ${s.current} 日${s.solvedToday ? "（今日は解いた）" : "（今日はまだ）"}`}
+    >
+      <span className="text-sm font-black">🗓️ {s.current}日</span>
+      <span className="text-[10px] text-zinc-600 dark:text-zinc-400">
+        {s.solvedToday ? "今日OK" : s.current > 0 ? "今日まだ" : "連続記録"}
+      </span>
     </div>
   );
 }

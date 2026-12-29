@@ -74,3 +74,6 @@ export const COMBO_CELEBRATE_EVERY = 5;
 
 /** 結果画面のレベルのゲージで、1回に見せるレベルの数の上限（大量の XP で長くなりすぎないように）。 */
 export const GAUGE_MAX_SEGMENTS = 4;
+
+/** 毎日の練習の声かけの通知を送る時間帯（端末の時刻、時）。この間で日ごとにランダムな時刻に送る。 */
+export const NUDGE_WINDOW = { startHour: 8, endHour: 19 } as const;

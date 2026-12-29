@@ -9,9 +9,12 @@ export function LevelBar({ xp, compact = false }: { xp: number; compact?: boolea
       <div className="flex items-baseline justify-between gap-2">
         <span className={compact ? "text-sm font-bold" : "text-lg font-bold"}>
           Lv {lv.level}
-          <span className="ml-2 font-normal">{lv.title}</span>
+          {/* 小さい帯（フィードの上）では、狭い画面だと称号を省く */}
+          <span className={`ml-2 font-normal ${compact ? "hidden min-[430px]:inline" : ""}`}>
+            {lv.title}
+          </span>
         </span>
-        <span className="text-xs text-zinc-600 dark:text-zinc-400">
+        <span className="text-xs whitespace-nowrap text-zinc-600 dark:text-zinc-400">
           {lv.xpInLevel} / {lv.xpForNext} XP
         </span>
       </div>

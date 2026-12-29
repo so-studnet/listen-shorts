@@ -56,6 +56,7 @@ src/
       catalog.ts          出題するクリップの並び
       resume.ts           途中で閉じたクイズの保存の形と、再開（問題の並びが合わなければ捨てる）
       celebrate.ts        演出の判定（星の数、ほめ言葉、コンボの節目、正解の音の高さ）
+      streak.ts           連続記録（1日1本以上、午前4時区切り）
     fx/                   効果音（sound.ts：Web Audio で合成）と、効果音・演出の設定（prefs.ts、端末ごと）
     store/                保存先（インターフェースと localStorage 実装、後で Supabase 実装）
     youtube/              IFrame Player API の読み込みと区間再生
@@ -160,6 +161,23 @@ interface AppStore {
 
 - 動きは `globals.css` の `ls-*` のアニメーション。`<html data-fx="off">`（演出オフ）と `prefers-reduced-motion` で止める
 - 鳴らした音の名前は `window.__lsSounds`、中央の知らせは `window.__lsBanners` に残す（画面のテスト `e2e/fx.spec.ts` で確かめるため。音そのものは聞けない）
+
+### 通知（Web Push）
+
+```
+pg_cron（10分ごと、supabase/cron/ls-push-dispatch.sql）
+  └─ pg_net で POST /functions/v1/ls-push-dispatch（x-cron-secret：Vault の ls_push_cron_secret）
+        └─ Edge Function（supabase/functions/ls-push-dispatch）
+              ├─ 鍵がなければ作って ls_push_server にしまう（最初の1回だけ）
+              ├─ rpc ls_push_take_due()：いま声かけする人を選び、ls_push_deliveries に記録（1日1回）
+              ├─ webpush.ts：VAPID の署名（ES256）と本文の暗号化（aes128gcm）を WebCrypto だけで行い、送る
+              └─ 404・410 の端末は ls_push_subscriptions から消す
+```
+
+- 端末の登録：`src/lib/push/subscribe.ts`（公開鍵は rpc `ls_push_public_key`）。設定の `notify-settings.tsx`。通知の表示とタップは `public/sw.js`
+- 時刻の決め方（8〜19時のランダム）・連続日数・「今日もう解いたか」は SQL の関数（`ls_nudge_at`・`ls_streak_before`・`ls_local_day`）。アプリ側の連続記録は `src/lib/domain/streak.ts`（同じ決まり：午前4時区切り）
+- テスト：SQL は `supabase/tests/push.test.sql`、暗号化と署名は `webpush.test.ts`（別の実装 http_ece で復号して確かめる）、画面は偽の Supabase と偽の通知の機能で `e2e/supabase.spec.ts`
+- 鍵（VAPID の秘密鍵）と合言葉は、データベースの中で作ってしまうので、誰の目にも触れない。リポジトリにも書かない
 
 ### 日付と時刻
 

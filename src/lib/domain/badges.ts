@@ -4,6 +4,7 @@
  */
 import { LIVES } from "./constants";
 import type { AnswerLog, AppData, ClipResult } from "./records";
+import { bestStreak } from "./streak";
 
 export type BadgeContext = {
   /** 解答の記録（古い順） */
@@ -126,6 +127,20 @@ export const BADGES: readonly BadgeDef[] = [
             ),
         ),
       ),
+  },
+  {
+    id: "streak_7",
+    name: "7日連続",
+    icon: "🗓️",
+    description: "7日続けて、1日1本以上解く（午前4時に日が変わる）",
+    progress: (c) => capped(bestStreak(c.clipResults.map((r) => r.finishedAt)), 7),
+  },
+  {
+    id: "streak_30",
+    name: "30日連続",
+    icon: "🏆",
+    description: "30日続けて、1日1本以上解く",
+    progress: (c) => capped(bestStreak(c.clipResults.map((r) => r.finishedAt)), 30),
   },
 ];
 

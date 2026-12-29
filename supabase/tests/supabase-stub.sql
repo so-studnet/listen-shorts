@@ -12,3 +12,6 @@ create publication supabase_realtime;
 create role service_role nologin bypassrls;
 grant usage on schema auth to service_role;
 grant execute on function auth.uid() to service_role;
+-- Vault（定期実行の合言葉）の最小限
+create schema vault;
+create table vault.decrypted_secrets (name text primary key, decrypted_secret text);

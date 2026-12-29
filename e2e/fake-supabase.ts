@@ -15,6 +15,10 @@ export class FakeSupabase {
   /** 次の書き込みを 500 で失敗させる回数 */
   failWrites = 0;
   requests: string[] = [];
+  /** 通知の公開鍵（ls_push_public_key の答え） */
+  pushPublicKey: string | null =
+    "BDd3_hVL9fZi9Ybo2UUzA284WG5FZR30_95YeZJsiApwXKpNcF1rRPF3foIiBHXRdJI2Qhumhf6_LFTeZaNndIo";
+  functionCalls: unknown[] = [];
 
   rows(table: string): Row[] {
     return (this.tables[table] ??= []);
@@ -72,6 +76,17 @@ export class FakeSupabase {
     if (url.pathname === "/auth/v1/user")
       return this.json(route, 200, { id: USER.id, email: USER.email, aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {} });
 
+    // 関数（rpc）：公開鍵
+    if (url.pathname === "/rest/v1/rpc/ls_push_public_key")
+      return this.json(route, 200, this.pushPublicKey);
+    // Edge Function：テスト通知
+    if (url.pathname === "/functions/v1/ls-push-dispatch") {
+      const body = req.postDataJSON() as { test?: boolean };
+      this.functionCalls.push(body);
+      const mine = this.rows("ls_push_subscriptions").filter((r) => r.user_id === USER.id);
+      return this.json(route, 200, { sent: body.test ? mine.length : 0 });
+    }
+
     const m = url.pathname.match(/^\/rest\/v1\/(\w+)$/);
     if (!m) return this.json(route, 404, { message: "not found" });
     const table = m[1];
@@ -79,7 +94,9 @@ export class FakeSupabase {
     if (method === "GET") {
       const offset = Number(url.searchParams.get("offset") ?? 0);
       const limit = Number(url.searchParams.get("limit") ?? 1000);
-      const rows = [...this.rows(table)].sort((a, b) => String(a.id ?? "").localeCompare(String(b.id ?? "")));
+      let rows = [...this.rows(table)].sort((a, b) => String(a.id ?? "").localeCompare(String(b.id ?? "")));
+      const ep = url.searchParams.get("endpoint");
+      if (ep) rows = rows.filter((r) => r.endpoint === ep.replace(/^eq\./, ""));
       return this.json(route, 200, rows.slice(offset, offset + limit));
     }
     if (this.failWrites > 0) {
@@ -89,12 +106,22 @@ export class FakeSupabase {
     if (method === "POST") {
       const body = req.postDataJSON() as Row | Row[];
       const list = Array.isArray(body) ? body : [body];
-      const key = (r: Row) => (table === "ls_progress" ? String(r.user_id) : String(r.id));
+      const key = (r: Row) =>
+        table === "ls_progress"
+          ? String(r.user_id)
+          : table === "ls_push_subscriptions"
+            ? String(r.endpoint)
+            : String(r.id);
       for (const r of list) {
         if (r.user_id !== USER.id) return this.json(route, 403, { message: "RLS" });
         this.tables[table] = [...this.rows(table).filter((x) => key(x) !== key(r)), r];
       }
       return route.fulfill({ status: 201, headers: { "access-control-allow-origin": "*" } });
+    }
+    if (method === "DELETE" && url.searchParams.has("endpoint")) {
+      const ep = (url.searchParams.get("endpoint") ?? "").replace(/^eq\./, "");
+      this.tables[table] = this.rows(table).filter((x) => x.endpoint !== ep);
+      return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } });
     }
     if (method === "DELETE") {
       const raw = url.searchParams.get("id") ?? "";

@@ -18,7 +18,7 @@
 - 判定・得点・コンボ・レベル・バッジ・復習・パックの検証・集計は `src/lib/domain/` の純粋関数にし、Vitest でテストする。現在時刻は引数で受け取る
 - ゲームの数値は `src/lib/domain/constants.ts` にまとめる。コードの中に数値を直接書かない
 - 保存先は `AppStore` インターフェースの裏に隠す（ログインなしは localStorage、ログインすると Supabase）。localStorage のキーには版を付ける（`listen-shorts:v1:...`）
-- Supabase の表は `ls_` で始める（作業記録アプリなどと同じプロジェクト）。RLS は必須。マイグレーションは `supabase/migrations/` に足し、`npm run test:db` を通してから適用する
+- Supabase の表・関数・Edge Function・定期実行は `ls_`（`ls-`）で始める（作業記録アプリなどと同じプロジェクト）。RLS は必須。マイグレーションは `supabase/migrations/` に足し、`npm run test:db` を通してから適用する
 - 日時は UTC の ISO 文字列で保存し、表示と日付の区切り（午前4時）は端末のタイムゾーンで計算する
 - 画面の文言は日本語。スマホ幅（375px）を基準にし、主なボタンは高さ 48px 以上、入力欄の文字は 16px 以上
 - YouTube は公式の埋め込みプレーヤーで再生するだけ。字幕の取得や音声のダウンロードはしない

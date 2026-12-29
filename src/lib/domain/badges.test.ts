@@ -107,3 +107,15 @@ describe("バッジ", () => {
     expect(newBadges(data).map((b) => b.id)).toEqual(["no_miss"]);
   });
 });
+
+describe("連続のバッジ", () => {
+  it("7日続けて解くと 7日連続", () => {
+    const days = Array.from({ length: 7 }, (_, i) =>
+      result({ id: `d${i}`, finishedAt: new Date(Date.UTC(2026, 11, 20 + i, 3)).toISOString() }),
+    );
+    expect(earned([], days.slice(0, 6))).not.toContain("streak_7");
+    expect(earned([], days)).toContain("streak_7");
+    const ctx = buildBadgeContext({ answers: [], clipResults: days });
+    expect(BADGES.find((b) => b.id === "streak_30")!.progress(ctx)).toEqual([7, 30]);
+  });
+});

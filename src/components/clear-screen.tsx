@@ -27,9 +27,15 @@ export type ClearSummary = {
   retry: boolean;
 };
 
-export type ClearRewards = { xpBefore: number; xpAfter: number; badges: BadgeDef[] };
+export type ClearRewards = {
+  xpBefore: number;
+  xpAfter: number;
+  badges: BadgeDef[];
+  /** 連続記録（その日の最初の1本で増えたときだけ after > before） */
+  streak?: { before: number; after: number };
+};
 
-type Stage = "intro" | "gauge" | "levelup" | "badges" | "done";
+type Stage = "intro" | "gauge" | "levelup" | "streak" | "badges" | "done";
 
 const TITLE = ["次はもっと聞ける！", "クリア！", "よくできました！", "パーフェクト！"] as const;
 
@@ -52,6 +58,18 @@ export function ClearScreen({
   const badges = rewards?.badges ?? [];
   const introDone = useRef(false);
   const gaugeDone = useRef(false);
+
+  const streakUp = !!rewards?.streak && rewards.streak.after > rewards.streak.before;
+
+  // レベルアップのあと：連続記録が伸びていれば大きく出してから（少しして自動で）バッジへ
+  const afterLevel = () => {
+    if (streakUp) {
+      setStage("streak");
+      playSound("streak");
+      if (!instant) fireConfetti(0.8);
+      setTimeout(toBadges, instant ? 0 : 1400);
+    } else toBadges();
+  };
 
   const toBadges = () => {
     if (badges.length > 0) {
@@ -77,7 +95,7 @@ export function ClearScreen({
         playSound("levelUp");
         fireConfetti(2);
       }, instant ? 0 : 300);
-    } else toBadges();
+    } else afterLevel();
   };
 
   const animating = stage === "intro" || stage === "gauge";
@@ -124,6 +142,23 @@ export function ClearScreen({
           />
         )}
 
+        {streakUp && rewards?.streak && (stage === "streak" || stage === "badges" || stage === "done") && (
+          <div
+            className="ls-pop flex items-center gap-4 rounded-3xl bg-gradient-to-br from-orange-600 to-rose-600 p-5 text-white shadow-xl"
+            data-testid="clear-streak"
+          >
+            <span className="text-6xl leading-none" aria-hidden>
+              🗓️
+            </span>
+            <div>
+              <div className="text-3xl font-black">{rewards.streak.after}日連続！</div>
+              <div className="text-sm font-bold">
+                {rewards.streak.after === 1 ? "今日から連続記録スタート。明日も1本解こう" : "今日の1本で記録を伸ばした。明日も続けよう"}
+              </div>
+            </div>
+          </div>
+        )}
+
         {(stage === "badges" || stage === "done") && badges.length > 0 && (
           <div className="flex flex-col gap-3" data-testid="clear-badges">
             <div className="text-center text-sm font-bold">🏅 バッジを獲得</div>
@@ -162,7 +197,7 @@ export function ClearScreen({
           level={lvAfter.level}
           title={lvAfter.title}
           newTitle={lvAfter.title !== lvBefore?.title}
-          onClose={toBadges}
+          onClose={afterLevel}
         />
       )}
     </div>

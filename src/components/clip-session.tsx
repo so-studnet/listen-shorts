@@ -58,6 +58,8 @@ export type Rewards = {
   xpBefore: number;
   xpAfter: number;
   badges: BadgeDef[];
+  /** 連続記録（解く前と後）。その日の最初の1本なら after = before + 1 */
+  streak?: { before: number; after: number };
 };
 
 const VERDICT_LABEL = {

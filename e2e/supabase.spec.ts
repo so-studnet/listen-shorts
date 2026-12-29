@@ -117,3 +117,78 @@ test("ログインして同期する：取り込み・保存・別の端末・�
   await ctx1.close();
   await ctx2.close();
 });
+
+test("通知：オンにすると端末が登録され、テスト通知を送れる。オフで消える", async ({ browser }) => {
+  const server = new FakeSupabase();
+  const ctx = await browser.newContext();
+  await server.attach(ctx);
+  // ヘッドレスのブラウザでは本物の通知を使えないので、通知の許可と購読を偽物にする
+  await ctx.addInitScript(() => {
+    // 本物のブラウザと同じく、購読は読み込み直しても残る（localStorage に置く）
+    const KEY = "__fakePushSub";
+    class FakeNotification {
+      static permission = "default";
+      static async requestPermission() {
+        FakeNotification.permission = "granted";
+        return "granted";
+      }
+    }
+    Object.defineProperty(window, "Notification", { value: FakeNotification, configurable: true });
+    const make = (key: number[]) => ({
+      endpoint: "https://fcm.googleapis.com/fcm/send/fake-endpoint",
+      options: { applicationServerKey: new Uint8Array(key).buffer },
+      toJSON() {
+        return { endpoint: this.endpoint, keys: { p256dh: "BPfakeP256dh", auth: "fakeAuth" } };
+      },
+      async unsubscribe() {
+        localStorage.removeItem(KEY);
+        return true;
+      },
+    });
+    PushManager.prototype.subscribe = async function (opts?: PushSubscriptionOptionsInit) {
+      const key = Array.from(new Uint8Array(opts?.applicationServerKey as ArrayBuffer));
+      localStorage.setItem(KEY, JSON.stringify(key));
+      return make(key) as unknown as PushSubscription;
+    };
+    PushManager.prototype.getSubscription = async function () {
+      const raw = localStorage.getItem(KEY);
+      return (raw ? make(JSON.parse(raw)) : null) as unknown as PushSubscription | null;
+    };
+  });
+  const page = await ctx.newPage();
+  await page.goto("/settings");
+  await login(page);
+  const box = page.getByTestId("notify-settings");
+  const sw = box.getByRole("switch", { name: /毎日の練習の声かけ/ });
+  await expect(sw).toBeEnabled();
+  await expect(sw).not.toBeChecked();
+  await box.scrollIntoViewIfNeeded();
+  await shot(page, "43-notify-off");
+
+  // スイッチは登録が終わってからオンになる
+  await sw.click();
+  await expect(box.getByRole("status")).toHaveText("通知をオンにしました");
+  await expect(sw).toBeChecked();
+  await expect.poll(() => server.rows("ls_push_subscriptions").length).toBe(1);
+  expect(server.rows("ls_push_subscriptions")[0]).toMatchObject({
+    endpoint: "https://fcm.googleapis.com/fcm/send/fake-endpoint",
+    user_id: USER.id,
+    p256dh: "BPfakeP256dh",
+    auth: "fakeAuth",
+    time_zone: "Asia/Tokyo",
+  });
+
+  await box.getByRole("button", { name: "🔔 テスト通知を送る" }).click();
+  await expect(box.getByRole("status")).toHaveText("テスト通知を送りました。数秒で届きます");
+  expect(server.functionCalls).toEqual([{ test: true }]);
+  await shot(page, "44-notify-on");
+
+  // 開き直してもオンのまま
+  await page.reload();
+  await expect(page.getByTestId("notify-settings").getByRole("switch")).toBeChecked();
+
+  await page.getByTestId("notify-settings").getByRole("switch").click();
+  await expect(page.getByTestId("notify-settings").getByRole("status")).toHaveText("通知をオフにしました");
+  await expect.poll(() => server.rows("ls_push_subscriptions").length).toBe(0);
+  await ctx.close();
+});

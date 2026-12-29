@@ -20,7 +20,8 @@ export type SoundName =
   | "clear"
   | "perfect"
   | "levelUp"
-  | "badge";
+  | "badge"
+  | "streak";
 
 declare global {
   interface Window {
@@ -151,6 +152,13 @@ const SOUNDS: Record<SoundName, (pitch: number) => Tone[]> = {
   ],
   badge: () =>
     [G6, C7, E6, C7].map((hz, i) => ({ hz, at: i * 0.08, dur: 0.25, type: "sine" as const, gain: 0.18 })),
+  // 連続記録：ぼっと燃え上がる音（下から上へ）＋明るい和音
+  streak: () => [
+    { hz: 220, toHz: 880, dur: 0.3, type: "sawtooth", gain: 0.08 },
+    { hz: E5, at: 0.25, dur: 0.4, gain: 0.22 },
+    { hz: G5, at: 0.25, dur: 0.4, type: "sine", gain: 0.16 },
+    { hz: C6, at: 0.25, dur: 0.5, type: "sine", gain: 0.18 },
+  ],
 };
 
 /** 効果音を鳴らす。設定でオフなら鳴らさない（記録だけ残す）。 */
