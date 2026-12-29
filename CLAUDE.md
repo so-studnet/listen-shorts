@@ -10,6 +10,7 @@
 - `docs/architecture.md`：技術構成、データモデル、設計のポイント、ディレクトリ構成
 - `docs/roadmap.md`：マイルストーンと状態
 - `docs/pack-format.md`：クリップパック（JSON）の形式と検証ルール。パックを作るチャットに渡す
+- `.claude/skills/listen-shorts-pack/SKILL.md`：パックの作り方（動画の選び方・問題の作り方・検証・納品）。パックを頼まれたら最初に読む
 - 仕様や実装を変えたら、該当するドキュメントも同じコミットで直す
 
 ## 開発ルール
