@@ -191,6 +191,7 @@
 |---|---|
 | 2026-11-23 | 「文を聞く」を各問題の初回だけ無料にした（2回目からライフ1）。So の依頼。数値は `LIVES.freeSentenceReplays` |
 | 2026-11-25 | クイズの途中で閉じても、開き直すと続きから解けるようにした。So の依頼。端末ごとに保存、7日で捨てる（`RESUME_MAX_AGE_DAYS`） |
+| 2026-12-29 | アイコンを作り直した（青→紫のグラデーションに、白いヘッドホンと黄色の再生ボタン）。So の依頼。元は `scripts/icon.svg`、`node scripts/make-icons.mjs` で PNG を作る |
 | 2026-12-29 | 連続記録（ストリーク）と、毎日の練習の声かけの通知（8〜19時のランダムな時刻、その日まだ解いていなければ）。So の依頼。送るのは Supabase の Edge Function と pg_cron。Claude がマイグレーション・Vault の合言葉・Edge Function `ls-push-dispatch`・定期実行 `ls-push-dispatch`（10分ごと）を Supabase に入れ、合言葉あり（200）・なし（401）の呼び出しを確かめた。So が iPhone でテスト通知が届くことを確かめた |
 | 2026-12-29 | パックの作り方（スキル `listen-shorts-pack`）をリポジトリの `.claude/skills/listen-shorts-pack/SKILL.md` に置いた。検証は `npm run pack -- check`、納品に Supabase への直接反映を足した。So の依頼 |
 | 2026-12-14 | 演出に画面を大きく使うようにした：判定は下からせり上がるパネル、画面のふちの光、大きなコンボの知らせ、全画面のクリア画面（スキップ可）、放射状の光のレベルアップ、大きなバッジのカード。So の依頼 |
