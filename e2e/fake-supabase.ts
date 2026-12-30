@@ -14,6 +14,8 @@ export class FakeSupabase {
   tables: Record<string, Row[]> = {};
   /** 次の書き込みを 500 で失敗させる回数 */
   failWrites = 0;
+  /** ls_push_subscriptions への書き込みを 500 で失敗させる回数（通信の失敗の代わり） */
+  failPushWrites = 0;
   requests: string[] = [];
   /** 通知の公開鍵（ls_push_public_key の答え） */
   pushPublicKey: string | null =
@@ -98,6 +100,10 @@ export class FakeSupabase {
       const ep = url.searchParams.get("endpoint");
       if (ep) rows = rows.filter((r) => r.endpoint === ep.replace(/^eq\./, ""));
       return this.json(route, 200, rows.slice(offset, offset + limit));
+    }
+    if (table === "ls_push_subscriptions" && method !== "GET" && this.failPushWrites > 0) {
+      this.failPushWrites--;
+      return this.json(route, 500, { message: "server error" });
     }
     if (this.failWrites > 0) {
       this.failWrites--;

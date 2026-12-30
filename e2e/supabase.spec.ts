@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { FakeSupabase, PASSWORD, USER } from "./fake-supabase";
 
 const fakeYouTube = readFileSync(path.join(__dirname, "fake-youtube.js"), "utf8");
@@ -122,39 +122,7 @@ test("通知：オンにすると端末が登録され、テスト通知を送�
   const server = new FakeSupabase();
   const ctx = await browser.newContext();
   await server.attach(ctx);
-  // ヘッドレスのブラウザでは本物の通知を使えないので、通知の許可と購読を偽物にする
-  await ctx.addInitScript(() => {
-    // 本物のブラウザと同じく、購読は読み込み直しても残る（localStorage に置く）
-    const KEY = "__fakePushSub";
-    class FakeNotification {
-      static permission = "default";
-      static async requestPermission() {
-        FakeNotification.permission = "granted";
-        return "granted";
-      }
-    }
-    Object.defineProperty(window, "Notification", { value: FakeNotification, configurable: true });
-    const make = (key: number[]) => ({
-      endpoint: "https://fcm.googleapis.com/fcm/send/fake-endpoint",
-      options: { applicationServerKey: new Uint8Array(key).buffer },
-      toJSON() {
-        return { endpoint: this.endpoint, keys: { p256dh: "BPfakeP256dh", auth: "fakeAuth" } };
-      },
-      async unsubscribe() {
-        localStorage.removeItem(KEY);
-        return true;
-      },
-    });
-    PushManager.prototype.subscribe = async function (opts?: PushSubscriptionOptionsInit) {
-      const key = Array.from(new Uint8Array(opts?.applicationServerKey as ArrayBuffer));
-      localStorage.setItem(KEY, JSON.stringify(key));
-      return make(key) as unknown as PushSubscription;
-    };
-    PushManager.prototype.getSubscription = async function () {
-      const raw = localStorage.getItem(KEY);
-      return (raw ? make(JSON.parse(raw)) : null) as unknown as PushSubscription | null;
-    };
-  });
+  await fakePush(ctx);
   const page = await ctx.newPage();
   await page.goto("/settings");
   await login(page);
@@ -190,5 +158,104 @@ test("通知：オンにすると端末が登録され、テスト通知を送�
   await page.getByTestId("notify-settings").getByRole("switch").click();
   await expect(page.getByTestId("notify-settings").getByRole("status")).toHaveText("通知をオフにしました");
   await expect.poll(() => server.rows("ls_push_subscriptions").length).toBe(0);
+  await ctx.close();
+});
+
+/** ヘッドレスのブラウザでは本物の通知を使えないので、通知の許可と購読を偽物にする */
+async function fakePush(ctx: BrowserContext) {
+  await ctx.addInitScript(() => {
+    // 本物のブラウザと同じく、購読は読み込み直しても残る（localStorage に置く）
+    const KEY = "__fakePushSub";
+    class FakeNotification {
+      // 一度許可したら読み込み直しても許可のまま（本物と同じ）
+      static permission = localStorage.getItem("__fakePushPerm") ?? "default";
+      static async requestPermission() {
+        FakeNotification.permission = "granted";
+        localStorage.setItem("__fakePushPerm", "granted");
+        return "granted";
+      }
+    }
+    Object.defineProperty(window, "Notification", { value: FakeNotification, configurable: true });
+    const make = (key: number[]) => ({
+      endpoint: "https://fcm.googleapis.com/fcm/send/fake-endpoint",
+      options: { applicationServerKey: new Uint8Array(key).buffer },
+      toJSON() {
+        return { endpoint: this.endpoint, keys: { p256dh: "BPfakeP256dh", auth: "fakeAuth" } };
+      },
+      async unsubscribe() {
+        localStorage.removeItem(KEY);
+        return true;
+      },
+    });
+    PushManager.prototype.subscribe = async function (opts?: PushSubscriptionOptionsInit) {
+      const key = Array.from(new Uint8Array(opts?.applicationServerKey as ArrayBuffer));
+      localStorage.setItem(KEY, JSON.stringify(key));
+      return make(key) as unknown as PushSubscription;
+    };
+    PushManager.prototype.getSubscription = async function () {
+      const raw = localStorage.getItem(KEY);
+      return (raw ? make(JSON.parse(raw)) : null) as unknown as PushSubscription | null;
+    };
+  });
+}
+
+/** 通知をオンにするところまで */
+async function turnOnPush(page: Page) {
+  const box = page.getByTestId("notify-settings");
+  await box.getByRole("switch", { name: /毎日の練習の声かけ/ }).click();
+  await expect(box.getByRole("status")).toHaveText("通知をオンにしました");
+}
+
+test("通知：サーバーの登録が消えていても、開くと登録し直してオンのまま", async ({ browser }) => {
+  const server = new FakeSupabase();
+  const ctx = await browser.newContext();
+  await server.attach(ctx);
+  await fakePush(ctx);
+  const page = await ctx.newPage();
+  await page.goto("/settings");
+  await login(page);
+  await turnOnPush(page);
+  await expect.poll(() => server.rows("ls_push_subscriptions").length).toBe(1);
+
+  // iPhone 側で宛先が変わったときのように、サーバーの記録だけがなくなる
+  server.tables.ls_push_subscriptions = [];
+  // 設定を開かなくても、アプリを開いただけで登録し直す
+  await page.goto("/");
+  await expect.poll(() => server.rows("ls_push_subscriptions").length).toBe(1);
+  server.tables.ls_push_subscriptions = [];
+  await page.goto("/settings");
+  await expect(page.getByTestId("notify-settings").getByRole("switch")).toBeChecked();
+  await expect.poll(() => server.rows("ls_push_subscriptions").length).toBe(1);
+  await ctx.close();
+});
+
+test("通知：確かめられなかったときはオフにせず、そのことを出す。iPhone 側で外れたら知らせる", async ({ browser }) => {
+  const server = new FakeSupabase();
+  const ctx = await browser.newContext();
+  await server.attach(ctx);
+  await fakePush(ctx);
+  const page = await ctx.newPage();
+  await page.goto("/settings");
+  await login(page);
+  await turnOnPush(page);
+
+  // サーバーに書き込めない（通信の失敗）：オンのまま、確かめられなかったと出す
+  server.failPushWrites = 100;
+  await page.reload();
+  const box = page.getByTestId("notify-settings");
+  await expect(box.getByTestId("notify-unsure")).toBeVisible();
+  await expect(box.getByRole("switch")).toBeChecked();
+  await box.scrollIntoViewIfNeeded();
+  await shot(page, "45-notify-unsure");
+  server.failPushWrites = 0;
+
+  // iPhone 側で購読が外れた：オフにして、押し直すよう知らせる
+  await page.evaluate(() => localStorage.removeItem("__fakePushSub"));
+  await page.reload();
+  await expect(box.getByRole("alert")).toHaveText("iPhone 側で通知の登録が外れていました。スイッチを押してオンにし直してください");
+  await expect(box.getByRole("switch")).not.toBeChecked();
+  await expect(box.getByTestId("notify-unsure")).toHaveCount(0);
+  await box.scrollIntoViewIfNeeded();
+  await shot(page, "46-notify-lost");
   await ctx.close();
 });

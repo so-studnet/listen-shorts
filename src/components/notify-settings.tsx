@@ -9,9 +9,10 @@ import { NUDGE_WINDOW } from "@/lib/domain/constants";
 import {
   disablePush,
   enablePush,
-  isSubscribed,
   pushSupport,
+  pushWanted,
   sendTestPush,
+  syncPush,
   type PushSupport,
 } from "@/lib/push/subscribe";
 import { getSupabase } from "@/lib/supabase/client";
@@ -34,14 +35,41 @@ function Notify() {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const signedIn = auth.status === "signed-in";
 
+  const [unsure, setUnsure] = useState(false);
+
+  // 開くたびに、いまの購読をサーバーに登録し直して状態を決める。
+  // 確かめられなかったときはオフと決めつけず、前にオンにしていればオンのまま見せ、画面に戻ったときにもう一度確かめる
   useEffect(() => {
     if (!signedIn || support !== "ok") return;
     let alive = true;
-    isSubscribed(getSupabase())
-      .then((v) => alive && setOn(v))
-      .catch(() => alive && setOn(false));
+    const check = () =>
+      syncPush(getSupabase())
+        .catch(() => "unknown" as const)
+        .then((state) => {
+          if (!alive) return;
+          setUnsure(state === "unknown");
+          if (state === "unknown") {
+            setOn(pushWanted());
+            return;
+          }
+          setOn(state === "on");
+          if (state === "lost")
+            setMessage({
+              ok: false,
+              text:
+                Notification.permission === "denied"
+                  ? "iPhone の設定で通知がオフになっています。「設定 → 通知 → ListenShorts」で「通知を許可」をオンにしてから、スイッチを押してください"
+                  : "iPhone 側で通知の登録が外れていました。スイッチを押してオンにし直してください",
+            });
+        });
+    void check();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [signedIn, support]);
 
@@ -54,6 +82,7 @@ function Notify() {
         if (err) setMessage({ ok: false, text: err });
         else {
           setOn(true);
+          setUnsure(false);
           setMessage({ ok: true, text: "通知をオンにしました" });
         }
       } else {
@@ -113,6 +142,11 @@ function Notify() {
             その日まだ1本も解いていなければ、{NUDGE_WINDOW.startHour}時〜{NUDGE_WINDOW.endHour}
             時の間のどこか（毎日変わります）に1回だけ知らせます。解いた日は届きません。連続記録が途切れそうなときの合図にもなります。
           </p>
+          {unsure && (
+            <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="notify-unsure">
+              通知の状態をサーバーと確かめられませんでした（通信状態を確かめてください）。前の設定のまま表示しています。
+            </p>
+          )}
           {on && (
             <button className={secondaryBtn} onClick={() => void test()} disabled={busy}>
               🔔 テスト通知を送る

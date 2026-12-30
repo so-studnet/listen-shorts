@@ -36,18 +36,78 @@ async function registration(): Promise<ServiceWorkerRegistration> {
   return navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
 }
 
-/** この端末が購読していて、サーバーにも登録されているか。 */
-export async function isSubscribed(client: SupabaseClient): Promise<boolean> {
-  if (pushSupport() !== "ok") return false;
-  const sub = await (await registration()).pushManager.getSubscription();
-  if (!sub) return false;
-  const { data, error } = await client
-    .from("ls_push_subscriptions")
-    .select("endpoint")
-    .eq("endpoint", sub.endpoint)
-    .maybeSingle();
-  if (error) throw error;
-  return !!data;
+/** 通知をオンにしたか（この端末で）。iPhone 側で登録が外れたときに知らせるため。版付きのキー */
+const WANTED_KEY = "listen-shorts:v1:push-wanted";
+
+export function pushWanted(): boolean {
+  try {
+    return localStorage.getItem(WANTED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setPushWanted(v: boolean) {
+  try {
+    if (v) localStorage.setItem(WANTED_KEY, "1");
+    else localStorage.removeItem(WANTED_KEY);
+  } catch {
+    // 保存できなくても通知そのものには関係ない
+  }
+}
+
+/**
+ * 通知の状態。
+ * - on：この端末は購読していて、サーバーにも登録した
+ * - off：オフ（オンにしたことがない、または自分でオフにした）
+ * - lost：オンにしていたのに、iPhone 側で購読や許可が外れていた（押し直してもらう）
+ * - unknown：通信やログインの更新が間に合わず、確かめられなかった（オフとは決めつけない）
+ */
+export type PushState = "on" | "off" | "lost" | "unknown";
+
+type SubJson = { endpoint: string; keys?: { p256dh?: string; auth?: string } };
+
+async function saveSubscription(client: SupabaseClient, sub: PushSubscription): Promise<"ok" | "no-user" | "error"> {
+  const json = sub.toJSON() as SubJson;
+  if (!json.keys?.p256dh || !json.keys.auth) return "error";
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) return "no-user";
+  const { error } = await client.from("ls_push_subscriptions").upsert(
+    {
+      endpoint: json.endpoint,
+      user_id: userData.user.id,
+      p256dh: json.keys.p256dh,
+      auth: json.keys.auth,
+      time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Tokyo",
+    },
+    { onConflict: "endpoint" },
+  );
+  return error ? "error" : "ok";
+}
+
+/**
+ * いまの購読をサーバーに登録し直して、状態を返す（アプリを開くたびに呼ぶ。タップは要らない）。
+ * iPhone は購読の宛先を変えることがあるので、サーバーの記録を毎回いまの宛先で上書きする。
+ */
+export async function syncPush(client: SupabaseClient): Promise<PushState> {
+  if (pushSupport() !== "ok") return "off";
+  const wanted = pushWanted();
+  if (Notification.permission !== "granted") return wanted ? "lost" : "off";
+  let sub: PushSubscription | null;
+  try {
+    sub = await (await registration()).pushManager.getSubscription();
+  } catch {
+    return "unknown";
+  }
+  if (!sub) return wanted ? "lost" : "off";
+  try {
+    const r = await saveSubscription(client, sub);
+    if (r !== "ok") return "unknown";
+  } catch {
+    return "unknown";
+  }
+  setPushWanted(true);
+  return "on";
 }
 
 /**
@@ -83,26 +143,16 @@ export async function enablePush(client: SupabaseClient): Promise<string | null>
     userVisibleOnly: true,
     applicationServerKey: urlBase64ToUint8Array(publicKey as string) as BufferSource,
   });
-  const json = sub.toJSON() as { endpoint: string; keys?: { p256dh?: string; auth?: string } };
-  if (!json.keys?.p256dh || !json.keys.auth) return "通知の登録に失敗しました";
-  const { data: userData } = await client.auth.getUser();
-  if (!userData.user) return "ログインが必要です";
-  const { error } = await client.from("ls_push_subscriptions").upsert(
-    {
-      endpoint: json.endpoint,
-      user_id: userData.user.id,
-      p256dh: json.keys.p256dh,
-      auth: json.keys.auth,
-      time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Tokyo",
-    },
-    { onConflict: "endpoint" },
-  );
-  if (error) return "通知の登録に失敗しました。通信状態を確かめてください";
+  const r = await saveSubscription(client, sub);
+  if (r === "no-user") return "ログインが必要です";
+  if (r === "error") return "通知の登録に失敗しました。通信状態を確かめてください";
+  setPushWanted(true);
   return null;
 }
 
 /** 通知をオフにする（この端末の購読をやめ、サーバーからも消す）。 */
 export async function disablePush(client: SupabaseClient): Promise<void> {
+  setPushWanted(false);
   if (pushSupport() !== "ok") return;
   const sub = await (await registration()).pushManager.getSubscription();
   if (!sub) return;

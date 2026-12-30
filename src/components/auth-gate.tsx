@@ -9,6 +9,7 @@ import { getRemoteStore, retrySync, signIn } from "@/lib/supabase/auth";
 import { useAuth } from "@/lib/supabase/use-auth";
 import { getLocalStore, getStore, useSyncStatus } from "@/lib/store/use-app-data";
 import { useHydrated } from "@/lib/use-hydrated";
+import { PushSync } from "./push-sync";
 import { primaryBtn, secondaryBtn } from "./ui";
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
@@ -23,6 +24,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     <>
       <SyncBanner />
       <ImportBanner userId={auth.userId} />
+      <PushSync />
       {children}
     </>
   );

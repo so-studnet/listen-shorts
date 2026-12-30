@@ -174,6 +174,7 @@ pg_cron（10分ごと、supabase/cron/ls-push-dispatch.sql）
               └─ 404・410 の端末は ls_push_subscriptions から消す
 ```
 
+- 開くたびの登録し直し：`syncPush`（`push-sync.tsx` がアプリを開いたときと画面に戻ったとき、設定の画面も同じものを呼ぶ）。状態は on・off・lost（iPhone 側で外れた）・unknown（確かめられなかった。オフと決めつけない）。オンにしたかどうかは端末の `listen-shorts:v1:push-wanted` に覚える
 - 端末の登録：`src/lib/push/subscribe.ts`（公開鍵は rpc `ls_push_public_key`）。設定の `notify-settings.tsx`。通知の表示とタップは `public/sw.js`
 - 時刻の決め方（8〜19時のランダム）・連続日数・「今日もう解いたか」は SQL の関数（`ls_nudge_at`・`ls_streak_before`・`ls_local_day`）。アプリ側の連続記録は `src/lib/domain/streak.ts`（同じ決まり：午前4時区切り）
 - テスト：SQL は `supabase/tests/push.test.sql`、暗号化と署名は `webpush.test.ts`（別の実装 http_ece で復号して確かめる）、画面は偽の Supabase と偽の通知の機能で `e2e/supabase.spec.ts`
